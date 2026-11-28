@@ -305,14 +305,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             settingsWindow = w
         }
         model.refresh()
-        NSApp.setActivationPolicy(.regular)
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        setDockPresence(true)
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func windowWillClose(_ notification: Notification) {
         // Keep running in the menu bar.
-        if (notification.object as? NSWindow) === settingsWindow { NSApp.setActivationPolicy(.accessory) }
+        if (notification.object as? NSWindow) === settingsWindow { setDockPresence(false) }
+    }
+
+    // Orbit lives in the menu bar. It shows up in ⌘Tab and the Dock only while its settings
+    // window can be seen: a settings window left open on another Space, hidden behind other
+    // windows, or an app that was hidden doesn't keep it there. Opening Settings again from
+    // the menu bar brings it back. A minimized window keeps it (so it can be restored).
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow, w === settingsWindow else { return }
+        if w.occlusionState.contains(.visible) { setDockPresence(true) }
+        else if !w.isMiniaturized && !NSApp.isActive { setDockPresence(false) }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        // Leaving Orbit with its settings window covered or on another Space.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard !NSApp.isActive, let w = self.settingsWindow else { return self.setDockPresence(false) }
+            if !w.isMiniaturized && !(w.isVisible && w.occlusionState.contains(.visible)) { self.setDockPresence(false) }
+        }
+    }
+
+    func applicationDidHide(_ notification: Notification) { setDockPresence(false) }
+
+    private func setDockPresence(_ on: Bool) {
+        let want: NSApplication.ActivationPolicy = on ? .regular : .accessory
+        if NSApp.activationPolicy() != want { NSApp.setActivationPolicy(want) }
     }
 
     // MARK: transient notices

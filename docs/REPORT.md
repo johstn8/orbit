@@ -147,6 +147,12 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.17: Orbit stays out of ⌘Tab
+
+- **Orbit sometimes showed up in ⌘Tab.** Orbit becomes a regular app while its settings window is open and went back to a menu bar app only when that window was closed. A settings window left open (on another Space or behind other windows) or a hidden app kept it in ⌘Tab and the Dock.
+- **Now:** Orbit is in ⌘Tab and the Dock only while its settings window can be seen (or is minimized). It switches back when the window is covered or on another Space after you leave Orbit, when the app is hidden, or when the window closes. Opening Settings from the menu bar (or opening Orbit again) brings the window back.
+- Tests: Swift 135/135 (executed). After installing, macOS lists Orbit as a menu bar app (`UIElement`). Switching Spaces with the settings window open was not tried.
+
 ## 1.1.16: file attachments, PDF tools
 
 - **Attach files in the sidebar** (paperclip, drag and drop, or paste): images (PNG, JPEG, GIF, WebP), PDFs and text files, up to 5 per message, 20 MB each (text 1 MB), 30 MB together. Checked in the panel and again in the app. They go only to the chat's provider as part of the user's message: Claude Code gets image/document content blocks in its stream-json input, ChatGPT gets `input_image`/`input_file` parts. ChatGPT resends attachments with the last 3 user messages; older ones become a note. Chats show the file names, not the data.
