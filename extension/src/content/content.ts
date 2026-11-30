@@ -261,6 +261,7 @@ function main() {
   };
 
   let markReady = () => {};
+  let focusWhenReady = false;
   const focusPanel = () => {
     try { panelFrame?.focus(); } catch { /* ignore */ }
     try { panelFrame?.contentWindow?.focus(); } catch { /* ignore */ }
@@ -335,6 +336,8 @@ function main() {
       if (!stats.readyMs) stats.readyMs = Math.round(performance.now() - createdAt);
       w.__safariAgentFrameLoaded = true;
       frame.classList.add("ready");
+      // Keyboard focus handed over from the previous page (the user was typing).
+      if (focusWhenReady) { focusWhenReady = false; focusPanel(); }
       window.removeEventListener("message", onReady);
     };
     const onReady = (e: MessageEvent) => { if (e.data?.orbitPanelReady === nonce) markReady(); };
@@ -725,7 +728,12 @@ function main() {
     }
     p.then((r: any) => {
       if (!r?.ok) return;
-      if (r.panelOpen && r.mode === "page") showPanel(r.width);
+      if (r.panelOpen && r.mode === "page") {
+        // The user was typing in the sidebar when the page changed (often the agent
+        // navigating): give the new page's sidebar keyboard focus again.
+        if (r.focus) focusWhenReady = true;
+        showPanel(r.width, !!r.focus);
+      }
       else if (!r.panelOpen && wanted) hidePanel();
       setIndicator(!!r.agentActive);
     }).catch(() => { /* background busy or restarting: keep what is shown */ });

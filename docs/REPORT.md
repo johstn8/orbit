@@ -147,12 +147,18 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.21: a chat per tab, running side by side
+
+- **One chat per sidebar.** Before, the extension had one current chat per profile and the app ran one task per profile, so "New chat" in another tab stopped the running one. Now every tab's sidebar (and the detached window) has its own chat. The app runs one task per chat, several at once (up to 6 per profile). Events, status text and approvals go to the sidebar showing that chat; an approval whose chat no sidebar shows appears in every sidebar. "New chat" and "Stop" only affect their own sidebar; a task left running by "New chat" finishes into the history. When the sidebar follows the agent into a new tab, it keeps the same chat. Which tab shows which chat is kept in session storage, so it survives the background going to sleep.
+- **Toolbar button starts a new chat.** Opening the sidebar in a tab (toolbar, shortcut, detached window) starts with an empty chat, unless that tab's chat is still working.
+- **Typing while the agent works.** When the agent navigates, the page and its sidebar reload. If you were typing, the new page's sidebar now gets keyboard focus back once it is ready (the draft was already kept). The same applies when the sidebar follows the agent into a new tab.
+- Tests: TypeScript 58/58, Swift 135/135 (executed). Not verified live: two chats running at once (would use quota).
+
 ## 1.1.20: no routing while typing in an empty tab
 
 - **Typing "Manuel Neuer" routed to Moodle.** Routing log: empty tab, decided "yes" after 165 ms, so the new "wait until the page is visible" path was skipped. Safari's `permissions.contains` answers false even when Orbit has site access, so the fallback (tab URL) ran, and that URL is the address bar's preloaded top hit.
 - **Now:** in an empty tab in front, routing always waits for the page's own `page_shown` report; the permission query was removed.
 - Tests: TypeScript 58/58 (executed). Not verified live by typing in Safari.
-- Not done yet (usage limit): separate chats per tab with parallel runs, a new chat from the toolbar button, typing while the AI works.
 
 ## 1.1.19: routing from empty tabs and redirecting sites
 

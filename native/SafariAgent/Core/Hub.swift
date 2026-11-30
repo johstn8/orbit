@@ -422,8 +422,8 @@ final class Hub {
             if let id = p["conversationId"] as? String, let r = runs[id] { cancel(r) }
             reply(.success(["ok": true]))
         case "chat.running":
-            let r = runs.values.first { profile == nil || $0.profileId == profile }
-            reply(.success(["conversationId": r?.conversationId as Any]))
+            let mine = runs.values.filter { profile == nil || $0.profileId == profile }
+            reply(.success(["conversationId": mine.first?.conversationId as Any, "conversationIds": mine.map(\.conversationId)]))
         case "chatgpt.signin":
             chatgpt.signIn { [weak self] result in
                 self?.queue.async {
@@ -623,8 +623,12 @@ final class Hub {
     private func provider(_ id: String) -> Provider? { providers.first { $0.id == id } }
 
     private func chatSend(_ p: JSONObject, profile: String, reply: @escaping Reply) {
-        guard !runs.values.contains(where: { $0.profileId == profile }) else {
-            return reply(.failure(AgentError("busy", "A task is already running. Stop it before sending a new message.")))
+        // Several chats can run at once (one per sidebar tab); each chat runs one task at a time.
+        if let id = p["conversationId"] as? String, runs[id] != nil {
+            return reply(.failure(AgentError("busy", "This chat is still working. Stop it before sending a new message.")))
+        }
+        guard runs.values.filter({ $0.profileId == profile }).count < 6 else {
+            return reply(.failure(AgentError("busy", "Too many chats are working at once. Wait for one to finish.")))
         }
         let text = (p["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return reply(.failure(AgentError("bad_request", "Empty message."))) }

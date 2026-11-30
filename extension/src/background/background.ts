@@ -34,7 +34,58 @@ const state: PanelState = {
 const panelTabs = new Set<number>();
 // Per conversation: tabs the agent may use in "This tab only" scope (bound tabs + tabs it opened).
 const allowedTabs = new Map<string, Set<number>>();
-let runningConversationId: string | null = null;
+// ---- chats: one per sidebar (tab), so different tabs can work on different things ----
+// Key: the tab id of a page-attached sidebar, or -1 for the detached window / native panel.
+interface ChatSlot { conversation: Conversation | null; statusText?: string; sending?: boolean }
+const slots = new Map<number, ChatSlot>();
+/** Conversations with a task running in the Orbit app (any tab, or none any more). */
+const runningConvs = new Set<string>();
+const convStatus = new Map<string, string>();
+/** Saved chat per tab (survives the background going to sleep). */
+let savedSlotConvs: Record<string, string> = {};
+const slotKeyOf = (port: any): number => (typeof port?.sender?.tab?.id === "number" ? port.sender.tab.id : -1);
+function slotFor(key: number): ChatSlot {
+  let s = slots.get(key);
+  if (!s) slots.set(key, (s = { conversation: null }));
+  return s;
+}
+function slotRunning(s: ChatSlot | undefined): boolean {
+  const c = s?.conversation;
+  if (!s || !c) return false;
+  return c.id === "pending" ? !!s.sending : runningConvs.has(c.id);
+}
+function saveSlots() {
+  // Tabs not restored yet (after the background slept) keep their saved chat.
+  const o: Record<string, string> = { ...savedSlotConvs };
+  for (const [k, s] of slots) {
+    if (s.conversation && !["pending", "local"].includes(s.conversation.id)) o[String(k)] = s.conversation.id;
+    else if (!s.conversation) delete o[String(k)];
+  }
+  savedSlotConvs = o;
+  tabStore.set({ slotConvs: o }).catch(() => {});
+}
+/** A sidebar opened from the toolbar starts a new chat (unless its chat is still working). */
+function freshSlot(key: number) {
+  const s = slots.get(key);
+  if (s) {
+    if (!slotRunning(s)) { s.conversation = null; s.statusText = undefined; saveSlots(); }
+    return;
+  }
+  // Not in memory (the background slept): forget the saved chat unless it is still working.
+  const id = savedSlotConvs[String(key)];
+  if (id && !runningConvs.has(id)) {
+    delete savedSlotConvs[String(key)];
+    tabStore.set({ slotConvs: savedSlotConvs }).catch(() => {});
+  }
+}
+/** Restore a tab's chat after the background slept. */
+async function restoreSlot(key: number) {
+  const s = slotFor(key);
+  const id = savedSlotConvs[String(key)];
+  if (s.conversation || !id) return;
+  const conv = await helper.request("conversations.get", { id }).catch(() => null);
+  if (conv && !s.conversation) { s.conversation = conv; broadcast(); }
+}
 const agentTabs = new Map<string, { tabId?: number; windowId?: number }>();
 const indicatorTabs = new Set<number>();
 const approvalResolvers = new Map<string, (ok: boolean) => void>();
@@ -56,7 +107,7 @@ state.sidePanelMode = nativeSidePanel || nativeSidebar ? "native" : "page";
 // use) is kept in session storage, which survives the background going to sleep but not
 // a Safari restart. Without session storage it is cleared when the profile starts.
 const tabStore = browser.storage.session ?? browser.storage.local;
-const TAB_KEYS = ["panelTabs", "allowedTabs", "agentTabs"];
+const TAB_KEYS = ["panelTabs", "allowedTabs", "agentTabs", "slotConvs"];
 if (browser.storage.session) browser.storage.local.remove(TAB_KEYS).catch(() => {});
 else browser.runtime.onStartup?.addListener(() => {
   panelTabs.clear();
@@ -68,7 +119,8 @@ else browser.runtime.onStartup?.addListener(() => {
 async function loadPersisted() {
   try {
     const t = await tabStore.get(TAB_KEYS).catch(() => ({}));
-    const s = await browser.storage.local.get(["settings", "lastConversationId", "orbitConfig", "providersCache", "agentAccess"]);
+    const s = await browser.storage.local.get(["settings", "orbitConfig", "providersCache", "agentAccess"]);
+    if (t.slotConvs && typeof t.slotConvs === "object") savedSlotConvs = { ...t.slotConvs, ...savedSlotConvs };
     if (s.settings) state.settings = { ...DEFAULT_SETTINGS, ...s.settings, models: { ...(s.settings.models || {}) }, effort: { ...(s.settings.effort || {}) } };
     for (const id of t.panelTabs || []) panelTabs.add(id);
     for (const [k, v] of Object.entries(t.allowedTabs || {})) allowedTabs.set(k, new Set(v as number[]));
@@ -77,9 +129,8 @@ async function loadPersisted() {
     // Show the last known providers right away; the helper refreshes them.
     if (s.providersCache && !state.providers.length) state.providers = s.providersCache;
     if (s.agentAccess) state.agent = s.agentAccess;
-    return s.lastConversationId as string | undefined;
   } catch {
-    return undefined;
+    /* defaults */
   }
 }
 const persistedReady = loadPersisted();
@@ -110,11 +161,23 @@ function broadcast(immediate = false) {
     state.profile = instanceConfig?.profiles.find((p) => p.id === instanceConfig?.profileId);
     state.profiles = instanceConfig?.profiles;
     const delivered: TabPanelState[] = [];
+    // Approvals show in the sidebar of their chat; one whose chat no sidebar shows, everywhere.
+    const shown = new Set<string>();
+    for (const p of ports) { const c = slots.get(slotKeyOf(p))?.conversation; if (c) shown.add(c.id); }
     for (const p of ports) {
       const tabId = p.sender?.tab?.id;
       const tab = tabId !== undefined ? tabPanel.get(tabId) : undefined;
+      const slot = slotFor(slotKeyOf(p));
+      const conv = slot.conversation;
+      const view: PanelState = {
+        ...state,
+        conversation: conv,
+        running: slotRunning(slot),
+        statusText: (conv && convStatus.get(conv.id)) || slot.statusText || state.statusText,
+        approvals: state.approvals.filter((a) => (conv && a.conversationId === conv.id) || !shown.has(a.conversationId)),
+      };
       try {
-        p.postMessage({ type: "state", state, tab });
+        p.postMessage({ type: "state", state: view, tab });
         if (tab?.restoreFocus) delivered.push(tab);
       } catch {
         ports.delete(p);
@@ -176,7 +239,12 @@ const executor = new ToolExecutor({
     if (prev !== undefined && prev !== tabId && panelTabs.has(prev) && !panelTabs.has(tabId)) {
       panelTabs.add(tabId);
       savePanelTabs();
-      browser.tabs.get(tabId).then((t: any) => showPanelIn(t)).catch(() => {});
+      // The new tab's sidebar shows the same chat (and keeps keyboard focus if it had it).
+      const from = slots.get(prev);
+      if (from?.conversation?.id === id) { slots.set(tabId, { conversation: from.conversation }); saveSlots(); }
+      const typed = tabPanel.get(prev) as any;
+      if (typed?.focused) tabPanel.set(tabId, { draft: typed.draft || "", restoreFocus: true });
+      browser.tabs.get(tabId).then((t: any) => showPanelIn(t, !!typed?.focused)).catch(() => {});
     }
     tabStore.set({ agentTabs: Object.fromEntries(agentTabs) }).catch(() => {});
   },
@@ -185,7 +253,7 @@ const executor = new ToolExecutor({
 
 
 async function refreshAfterConnect() {
-  const lastId = await persistedReady;
+  await persistedReady;
   try {
     const [providers, conversations] = await Promise.all([
       helper.request("providers.list", {}, 30000),
@@ -194,18 +262,17 @@ async function refreshAfterConnect() {
     setProviders(providers);
     state.conversations = conversations;
     broadcast();
-    if (!state.conversation && lastId) {
-      try {
-        state.conversation = await helper.request("conversations.get", { id: lastId });
-      } catch { /* deleted */ }
-    }
-    if (state.conversation) {
-      const fresh = await helper.request("conversations.get", { id: state.conversation.id }).catch(() => null);
-      if (fresh && !state.running) state.conversation = fresh;
-    }
     const running = await helper.request("chat.running").catch(() => null);
-    runningConversationId = running?.conversationId || null;
-    state.running = !!runningConversationId && runningConversationId === state.conversation?.id;
+    runningConvs.clear();
+    for (const id of running?.conversationIds || (running?.conversationId ? [running.conversationId] : [])) runningConvs.add(String(id));
+    // Bring each open sidebar's chat up to date (it may have finished while we slept).
+    for (const key of new Set([...[...ports].map(slotKeyOf), ...Object.keys(savedSlotConvs).map(Number)])) {
+      const s = slotFor(key);
+      if (!s.conversation) { await restoreSlot(key); continue; }
+      if (["pending", "local"].includes(s.conversation.id) || runningConvs.has(s.conversation.id)) continue;
+      const fresh = await helper.request("conversations.get", { id: s.conversation.id }).catch(() => null);
+      if (fresh) s.conversation = fresh;
+    }
     const agent = await helper.request("settings.agent").catch(() => null);
     if (agent) setAgentAccess(agent);
     const usage = await helper.request("usage.get").catch(() => null);
@@ -454,16 +521,25 @@ function findMessage(conv: Conversation, id: string): UIMessage {
 
 function applyEvent(conversationId: string, ev: ChatEvent) {
   if (ev.kind === "done") {
-    if (runningConversationId === conversationId) runningConversationId = null;
-    for (const t of Array.from(indicatorTabs)) setIndicator(t, false);
+    runningConvs.delete(conversationId);
+    convStatus.delete(conversationId);
+    // Only this chat's tab loses its "agent working" indicator.
+    const bound = agentTabs.get(conversationId)?.tabId;
+    if (bound !== undefined) setIndicator(bound, false);
     // Any approval still pending for this conversation is moot.
     for (const a of state.approvals.filter((x) => x.conversationId === conversationId)) resolveApproval(a.id, false);
+  } else {
+    runningConvs.add(conversationId);
   }
-  const conv = state.conversation;
-  if (!conv || conv.id !== conversationId) {
-    broadcast();
-    return;
-  }
+  if (ev.kind === "status") convStatus.set(conversationId, ev.text);
+  // Every sidebar showing this chat (the same object when the sidebar followed the agent).
+  const convs = new Set<Conversation>();
+  for (const s of slots.values()) if (s.conversation?.id === conversationId) convs.add(s.conversation);
+  for (const conv of convs) applyTo(conv, ev);
+  broadcast();
+}
+
+function applyTo(conv: Conversation, ev: ChatEvent) {
   switch (ev.kind) {
     case "message_start":
       findMessage(conv, ev.messageId);
@@ -490,7 +566,6 @@ function applyEvent(conversationId: string, ev: ChatEvent) {
       break;
     }
     case "status":
-      state.statusText = ev.text;
       break;
     case "error": {
       const m = ev.messageId ? findMessage(conv, ev.messageId) : conv.messages[conv.messages.length - 1];
@@ -499,8 +574,6 @@ function applyEvent(conversationId: string, ev: ChatEvent) {
       break;
     }
     case "done":
-      state.running = false;
-      state.statusText = undefined;
       conv.updatedAt = Date.now();
       if (ev.cancelled && ev.messageId) {
         const m = findMessage(conv, ev.messageId);
@@ -527,7 +600,7 @@ function requestApproval(conversationId: string, tool: string, summary: string, 
   const req: ApprovalRequest = { id, conversationId, tool, summary, reason, host };
   state.approvals.push(req);
   try { helper.send({ type: "approval_pending", approval: req }); } catch { /* not connected */ }
-  state.statusText = "Waiting for your approval…";
+  convStatus.set(conversationId, "Waiting for your approval…");
   broadcast(true);
   return new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => resolveApproval(id, false), 5 * 60 * 1000);
@@ -541,8 +614,12 @@ function requestApproval(conversationId: string, tool: string, summary: string, 
 function resolveApproval(id: string, ok: boolean) {
   const r = approvalResolvers.get(id);
   approvalResolvers.delete(id);
-  state.approvals = state.approvals.filter((a) => a.id !== id);
-  if (state.running) state.statusText = ok ? "Working…" : undefined;
+  const a = state.approvals.find((x) => x.id === id);
+  state.approvals = state.approvals.filter((x) => x.id !== id);
+  if (a && runningConvs.has(a.conversationId)) {
+    if (ok) convStatus.set(a.conversationId, "Working…");
+    else convStatus.delete(a.conversationId);
+  }
   broadcast(true);
   r?.(ok);
 }
@@ -613,14 +690,15 @@ browser.tabs.onActivated.addListener(() => helper.ensure().catch(() => {}));
 // ---------------- panel open/close ----------------
 
 /** Show the panel in a tab, re-injecting the content script if it is missing or stale. */
-async function showPanelIn(tab: any) {
+async function showPanelIn(tab: any, focus = false) {
   if (!tab?.url || !/^(https?|file):/.test(tab.url)) return;
-  await tabRpc(tab.id, { kind: "panel", action: "show", width: state.settings.panelWidth }).catch(() => {});
+  await tabRpc(tab.id, { kind: "panel", action: "show", width: state.settings.panelWidth, focus }).catch(() => {});
 }
 
 /** Open or close the sidebar in one tab only. */
 async function setPanelInTab(tab: any, open: boolean) {
   if (!tab) return;
+  if (open && !panelTabs.has(tab.id)) freshSlot(tab.id);
   if (open) panelTabs.add(tab.id);
   else panelTabs.delete(tab.id);
   savePanelTabs();
@@ -630,6 +708,8 @@ async function setPanelInTab(tab: any, open: boolean) {
 browser.tabs.onRemoved.addListener((tabId: number) => {
   if (panelTabs.delete(tabId)) savePanelTabs();
   tabPanel.delete(tabId);
+  slots.delete(tabId);
+  if (savedSlotConvs[String(tabId)]) { delete savedSlotConvs[String(tabId)]; saveSlots(); }
 });
 
 async function openDetachedWindow() {
@@ -641,6 +721,7 @@ async function openDetachedWindow() {
       detachedWindowId = null;
     }
   }
+  freshSlot(-1);
   const w = await browser.windows.create({ url: browser.runtime.getURL("panel.html?mode=window"), type: "popup", width: 440, height: 820 });
   detachedWindowId = w?.id ?? null;
 }
@@ -695,6 +776,7 @@ browser.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (r: 
         sendResponse({
           ok: true,
           panelOpen: tabId !== undefined && panelTabs.has(tabId) && state.sidePanelMode === "page",
+          focus: tabId !== undefined && !!tabPanel.get(tabId)?.restoreFocus,
           mode: state.sidePanelMode,
           width: state.settings.panelWidth,
           agentActive: tabId !== undefined && indicatorTabs.has(tabId),
@@ -731,10 +813,14 @@ browser.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (r: 
       if (tabId !== undefined && panelTabs.delete(tabId)) savePanelTabs();
       sendResponse({ ok: true });
       return;
-    case "stop_agent":
-      cancelRunning();
+    case "stop_agent": {
+      // The page's "Stop" button: the chat whose agent works in this tab.
+      let id: string | undefined;
+      for (const [c, t] of agentTabs) if (t.tabId === tabId && runningConvs.has(c)) id = c;
+      cancelConversation(id ?? (tabId !== undefined ? slots.get(tabId)?.conversation?.id : undefined));
       sendResponse({ ok: true });
       return;
+    }
     case "page_shown":
       // The page is visible in its tab (not a hidden address-bar preload).
       if (sender?.frameId === 0 || sender?.frameId === undefined) routing.onPageShown(tabId, String(msg.url || ""));
@@ -762,30 +848,33 @@ browser.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (r: 
 browser.runtime.onConnect.addListener((port: any) => {
   if (port.name !== "panel") return;
   ports.add(port);
+  restoreSlot(slotKeyOf(port)).catch(() => {});
   // The page-attached host shows the panel once it is confirmed alive.
   if (port.sender?.tab?.id !== undefined) tabRpc(port.sender.tab.id, { kind: "panel_ready" }, false).catch(() => {});
   helper.ensure().catch(() => {});
   port.onDisconnect.addListener(() => ports.delete(port));
   port.onMessage.addListener((msg: PanelToBackground) => handlePanelMessage(msg, port).catch((e) => {
     console.warn("panel message failed", e);
-    pushError(e?.message || String(e));
+    pushError(e?.message || String(e), slotKeyOf(port));
   }));
   broadcast(true);
 });
 
-function pushError(text: string) {
-  if (!state.conversation) {
-    state.conversation = { id: "local", title: "New conversation", provider: state.settings.provider || "claude", updatedAt: Date.now(), messages: [] };
+function pushError(text: string, key = -1) {
+  const s = slotFor(key);
+  if (!s.conversation) {
+    s.conversation = { id: "local", title: "New conversation", provider: state.settings.provider || "claude", updatedAt: Date.now(), messages: [] };
   }
-  state.conversation.messages.push({ id: `err${Date.now()}`, role: "assistant", blocks: [{ type: "error", text }], createdAt: Date.now() });
+  s.conversation.messages.push({ id: `err${Date.now()}`, role: "assistant", blocks: [{ type: "error", text }], createdAt: Date.now() });
   broadcast(true);
 }
 
-async function cancelRunning() {
-  if (!runningConversationId) return;
-  for (const a of state.approvals) resolveApproval(a.id, false);
+/** Stop the task of one chat (other tabs' chats keep working). */
+async function cancelConversation(conversationId: string | undefined) {
+  if (!conversationId || !runningConvs.has(conversationId)) return;
+  for (const a of state.approvals.filter((x) => x.conversationId === conversationId)) resolveApproval(a.id, false);
   try {
-    await helper.request("chat.cancel", { conversationId: runningConversationId }, 10000);
+    await helper.request("chat.cancel", { conversationId }, 10000);
   } catch (e) {
     console.warn("cancel failed", e);
   }
@@ -804,6 +893,8 @@ function pickProvider(): { provider: string; model?: string; effort?: string } |
 
 async function handlePanelMessage(msg: PanelToBackground, port: any) {
   const portTab = port?.sender?.tab?.id as number | undefined;
+  const key = slotKeyOf(port);
+  const slot = slotFor(key);
   switch (msg.type) {
     case "init":
       broadcast(true);
@@ -819,19 +910,19 @@ async function handlePanelMessage(msg: PanelToBackground, port: any) {
       }
       return;
     case "send": {
-      if (state.running) return;
+      if (slotRunning(slot)) return;
       const files = Array.isArray(msg.attachments) ? msg.attachments.slice(0, 5) : [];
       const text = msg.text.trim() || (files.length ? "Please look at the attached file" + (files.length > 1 ? "s." : ".") : "");
       if (!text) return;
       if (portTab !== undefined) tabPanel.set(portTab, { draft: "", restoreFocus: false });
       const choice = pickProvider();
       if (!choice) {
-        pushError("No AI provider is connected. Sign in to Claude or ChatGPT from Settings.");
+        pushError("No AI provider is connected. Sign in to Claude or ChatGPT from Settings.", key);
         return;
       }
       // Bind the task to the tab the user is looking at right now.
       const ctx = await currentContext(msg.includeSelection, portTab);
-      let conv = state.conversation;
+      let conv = slot.conversation;
       if (conv && (conv.id === "local" || conv.provider !== choice.provider)) conv = null;
       const userMsg: UIMessage = {
         id: `u${Date.now()}`, role: "user", createdAt: Date.now(),
@@ -839,11 +930,12 @@ async function handlePanelMessage(msg: PanelToBackground, port: any) {
       };
       if (!conv) {
         conv = { id: "pending", title: text.slice(0, 60), provider: choice.provider as any, model: choice.model, updatedAt: Date.now(), messages: [] };
-        state.conversation = conv;
+        slot.conversation = conv;
       }
       conv.messages.push(userMsg);
-      state.running = true;
-      state.statusText = "Thinking…";
+      slot.sending = true;
+      slot.statusText = "Thinking…";
+      if (conv.id !== "pending") { runningConvs.add(conv.id); convStatus.set(conv.id, "Thinking…"); }
       broadcast(true);
       try {
         const res = await helper.request("chat.send", {
@@ -860,47 +952,55 @@ async function handlePanelMessage(msg: PanelToBackground, port: any) {
         }, 120000);
         conv.id = res.conversationId;
         conv.title = res.title || conv.title;
-        runningConversationId = res.conversationId;
+        runningConvs.add(res.conversationId);
+        if (!convStatus.has(res.conversationId)) convStatus.set(res.conversationId, "Thinking…");
+        slot.sending = false;
+        slot.statusText = undefined;
+        saveSlots();
         if (ctx?.tabId !== undefined) {
           agentTabs.set(res.conversationId, { tabId: ctx.tabId, windowId: ctx.windowId });
           allowTab(res.conversationId, ctx.tabId);
           tabStore.set({ agentTabs: Object.fromEntries(agentTabs) }).catch(() => {});
-          browser.storage.local.set({ lastConversationId: res.conversationId }).catch(() => {});
         }
       } catch (e: any) {
-        state.running = false;
-        state.statusText = undefined;
-        pushError(e?.message || String(e));
+        slot.sending = false;
+        slot.statusText = undefined;
+        if (conv.id !== "pending") { runningConvs.delete(conv.id); convStatus.delete(conv.id); }
+        pushError(e?.message || String(e), key);
       }
       broadcast(true);
       return;
     }
     case "cancel":
-      await cancelRunning();
+      await cancelConversation(slot.conversation?.id);
       return;
     case "new_conversation":
-      if (state.running) await cancelRunning();
-      state.conversation = null;
-      state.running = false;
-      browser.storage.local.remove("lastConversationId").catch(() => {});
+      // A running task keeps working (it finishes into the history); only this sidebar
+      // starts over. Other tabs' chats are never touched.
+      slot.conversation = null;
+      slot.statusText = undefined;
+      saveSlots();
       broadcast(true);
       return;
     case "load_conversation": {
       const conv = await helper.request("conversations.get", { id: msg.id });
-      state.conversation = conv;
-      state.running = runningConversationId === conv.id;
+      // The same chat open in another tab: share it, so both show its progress.
+      let shared: Conversation | null = null;
+      for (const s of slots.values()) if (s !== slot && s.conversation?.id === conv.id) shared = s.conversation;
+      slot.conversation = shared || conv;
+      saveSlots();
       if (conv.provider !== state.settings.provider) {
         state.settings.provider = conv.provider;
         if (conv.model) state.settings.models[conv.provider as "claude" | "chatgpt"] = conv.model;
         saveSettings();
       }
-      browser.storage.local.set({ lastConversationId: conv.id }).catch(() => {});
       broadcast(true);
       return;
     }
     case "delete_conversation":
       await helper.request("conversations.delete", { id: msg.id });
-      if (state.conversation?.id === msg.id) state.conversation = null;
+      for (const s of slots.values()) if (s.conversation?.id === msg.id) s.conversation = null;
+      saveSlots();
       state.conversations = state.conversations.filter((c) => c.id !== msg.id);
       broadcast(true);
       return;
@@ -918,7 +1018,7 @@ async function handlePanelMessage(msg: PanelToBackground, port: any) {
       };
       saveSettings();
       // Switching provider starts a new conversation (histories are provider specific).
-      if (msg.settings.provider && msg.settings.provider !== prevProvider && state.conversation && !state.running) state.conversation = null;
+      if (msg.settings.provider && msg.settings.provider !== prevProvider && slot.conversation && !slotRunning(slot)) slot.conversation = null;
       broadcast(true);
       return;
     }
@@ -944,7 +1044,7 @@ async function handlePanelMessage(msg: PanelToBackground, port: any) {
       try {
         await helper.request("chatgpt.signin", {}, 10 * 60 * 1000);
       } catch (e: any) {
-        pushError(`ChatGPT sign-in failed: ${e?.message || e}`);
+        pushError(`ChatGPT sign-in failed: ${e?.message || e}`, key);
       }
       state.statusText = undefined;
       setProviders(await helper.request("providers.list", { refresh: true }).catch(() => state.providers));
