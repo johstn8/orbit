@@ -147,6 +147,13 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.20: no routing while typing in an empty tab
+
+- **Typing "Manuel Neuer" routed to Moodle.** Routing log: empty tab, decided "yes" after 165 ms, so the new "wait until the page is visible" path was skipped. Safari's `permissions.contains` answers false even when Orbit has site access, so the fallback (tab URL) ran, and that URL is the address bar's preloaded top hit.
+- **Now:** in an empty tab in front, routing always waits for the page's own `page_shown` report; the permission query was removed.
+- Tests: TypeScript 58/58 (executed). Not verified live by typing in Safari.
+- Not done yet (usage limit): separate chats per tab with parallel runs, a new chat from the toolbar button, typing while the AI works.
+
 ## 1.1.19: routing from empty tabs and redirecting sites
 
 From Orbit's routing log (hosts only):

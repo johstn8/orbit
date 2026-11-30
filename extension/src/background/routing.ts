@@ -199,11 +199,12 @@ export class RoutingEngine {
     // Safari reports the address bar's preloaded top hit as the tab's URL there, so the
     // tab can't tell a preload from a real visit. The page itself can: a preloaded page
     // stays hidden until the user presses Return. Wait for the page to report that it is
-    // shown (content script). Without access to the page, fall back to the tab's URL.
+    // shown (content script). A background tab (not in front) is routed as before.
     if (empty) {
       const t = await browser.tabs.get(d.tabId).catch(() => null);
       if (!t) return;
-      if (t.active && (await this.canReadPage(d.url))) {
+      // (Safari's permissions.contains answers false even with site access, so it isn't asked.)
+      if (t.active) {
         this.preloads.set(d.tabId, { url: strip(d.url), target, at: Date.now(), empty, needsVisible: true });
         this.note({ ev: "before", tab: d.tabId, host: host(d.url), shown: "wait-visible", empty, ms: Date.now() - started });
         // The page may have reported itself already (a fast load while this handler waited).
@@ -251,15 +252,6 @@ export class RoutingEngine {
       await sleep(i < 10 ? 15 : 100);
     }
     return "no";
-  }
-
-  /** Whether Orbit's content script runs on this site (Safari may limit site access). */
-  private async canReadPage(url: string) {
-    try {
-      const origin = new URL(url).origin + "/*";
-      const r = await browser.permissions?.contains?.({ origins: [origin] });
-      return r !== false;
-    } catch { return true; }
   }
 
   /** The content script of a page reports that the page is shown (visible, not a hidden
