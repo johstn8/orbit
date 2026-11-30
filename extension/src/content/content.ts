@@ -701,6 +701,17 @@ function main() {
   // app if needed) and restores the panel if it is open in this tab. Repeated
   // whenever the tab becomes visible again. A failed or unclear answer never
   // hides the panel — only an explicit "closed" does.
+  // Tell routing when this page is really shown. Safari loads the address bar's top hit
+  // in the background while the user types; that page stays hidden until Return.
+  const reportShown = () => {
+    if (document.visibilityState !== "visible" || (document as any).prerendering) return false;
+    try { browser.runtime.sendMessage({ kind: "page_shown", url: location.href }).catch(() => {}); } catch { /* orphaned */ }
+    return true;
+  };
+  if (!reportShown()) {
+    const onVis = () => { if (reportShown()) document.removeEventListener("visibilitychange", onVis); };
+    document.addEventListener("visibilitychange", onVis);
+  }
   const sync = () => {
     let p: Promise<any>;
     try {

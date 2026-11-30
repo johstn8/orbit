@@ -735,6 +735,11 @@ browser.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (r: 
       cancelRunning();
       sendResponse({ ok: true });
       return;
+    case "page_shown":
+      // The page is visible in its tab (not a hidden address-bar preload).
+      if (sender?.frameId === 0 || sender?.frameId === undefined) routing.onPageShown(tabId, String(msg.url || ""));
+      sendResponse({ ok: true });
+      return;
     case "route_link": {
       // A link click the content script held back because a rule sends it to another profile.
       const target = routing.target(String(msg.url || ""));

@@ -18,3 +18,13 @@ describe("routing patterns (shared fixture)", () => {
     });
   }
 });
+
+import { sameSite } from "../src/background/routing";
+describe("sameSite (redirects count as the same visit)", () => {
+  it("matches www and subdomains, not other sites", () => {
+    expect(sameSite("https://anny.eu/", "https://www.anny.eu/de/login")).toBe(true);
+    expect(sameSite("https://tum.de", "https://login.tum.de/x")).toBe(true);
+    expect(sameSite("https://tum.de", "https://notum.de")).toBe(false);
+    expect(sameSite("https://a.com", "not a url")).toBe(false);
+  });
+});

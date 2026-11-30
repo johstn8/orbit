@@ -147,6 +147,18 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.19: routing from empty tabs and redirecting sites
+
+From Orbit's routing log (hosts only):
+- **anny.eu typed and opened, but not routed** (only a later click was). The tab was empty; Orbit waited for the tab to show exactly the typed URL, but the site redirected at once, so it never matched and the visit was taken for a background preload.
+- **tum.de routed while still typing.** Also an empty tab: on the Start Page, Safari reports the address bar's preloaded top hit as the tab's URL within ~120 ms, so it looked like a real visit.
+
+Now:
+- **Empty tab in front:** routing waits for the page itself. The content script reports `page_shown` once the page is visible (`visibilityState`, not prerendering); a preloaded page stays hidden until Return. A report that arrives before the handler is ready is remembered for a moment. Without page access (Safari site permission), the previous tab-URL check is used.
+- **Redirects:** a visit counts when the tab shows the same site (same host without `www.`, or a subdomain), also when a preloaded page is swapped in as another tab (`tabs.onReplaced`).
+- Tabs that show a page keep the fast path (stop before the new page commits).
+- Tests: TypeScript 58/58 (new `sameSite` test), Swift 135/135 (executed). Not verified live by typing in Safari.
+
 ## 1.1.18: installed in /Applications
 
 - `scripts/install.sh` now installs to `/Applications` by default (`--user` installs to `~/Applications`, for accounts that aren't administrators). A copy in the other folder is unregistered and removed, so Safari never sees two Orbit extensions.

@@ -33,6 +33,14 @@ export interface RoutingDeps {
 const BLANK = /^(about:|favorites:|safari-|bookmarks:|$)/;
 const strip = (u: string) => String(u).split("#")[0];
 const host = (u: string) => { try { return new URL(u).host; } catch { return ""; } };
+/** Same site for redirects: equal hosts without "www.", or one a subdomain of the other
+ *  (anny.eu → www.anny.eu, tum.de → login.tum.de). */
+export function sameSite(a: string, b: string): boolean {
+  const h = (u: string) => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } };
+  const x = h(a), y = h(b);
+  if (!x || !y) return false;
+  return x === y || x.endsWith("." + y) || y.endsWith("." + x);
+}
 
 export class RoutingEngine {
   /** Tabs whose next navigation must not be routed (opened by routing, "open here", the agent). */
@@ -70,6 +78,12 @@ export class RoutingEngine {
       this.exempt.delete(id);
       this.created.delete(id);
       this.preloads.delete(id);
+      this.shownPages.delete(id);
+    });
+    // Safari can swap a preloaded page in as a new tab.
+    browser.tabs.onReplaced?.addListener?.((added: number, removed: number) => {
+      const p = this.preloads.get(removed);
+      if (p) { this.preloads.delete(removed); this.preloads.set(added, p); }
     });
     // Seed what tabs currently show. The background often wakes up *because* of a
     // navigation, so the handler waits for this before judging a tab.
@@ -143,7 +157,7 @@ export class RoutingEngine {
   /** Navigations that never showed up in their tab: Safari loading the address bar's top
    *  hit in the background while the user is still typing. Routed only if the tab then
    *  really shows the page (the user pressed Return). */
-  private preloads = new Map<number, { url: string; at: number; empty: boolean }>();
+  private preloads = new Map<number, { url: string; target: string; at: number; empty: boolean; needsVisible: boolean }>();
   /** Recent navigation decisions (host only, in memory) for diagnosis. */
   navLog: any[] = [];
   private note(e: any) {
@@ -181,13 +195,30 @@ export class RoutingEngine {
     const fresh = (this.created.get(d.tabId) ?? 0) > Date.now() - 15000 && prev === undefined;
     const empty = fresh || (known && BLANK.test(prev!));
     if (!empty && known && c.routing.typedNavigation === "off") return;
+    // Empty tab in front (the Start Page, where the user types into the address bar):
+    // Safari reports the address bar's preloaded top hit as the tab's URL there, so the
+    // tab can't tell a preload from a real visit. The page itself can: a preloaded page
+    // stays hidden until the user presses Return. Wait for the page to report that it is
+    // shown (content script). Without access to the page, fall back to the tab's URL.
+    if (empty) {
+      const t = await browser.tabs.get(d.tabId).catch(() => null);
+      if (!t) return;
+      if (t.active && (await this.canReadPage(d.url))) {
+        this.preloads.set(d.tabId, { url: strip(d.url), target, at: Date.now(), empty, needsVisible: true });
+        this.note({ ev: "before", tab: d.tabId, host: host(d.url), shown: "wait-visible", empty, ms: Date.now() - started });
+        // The page may have reported itself already (a fast load while this handler waited).
+        const early = this.shownPages.get(d.tabId);
+        if (early && early.at >= started - 500 && (strip(early.url) === strip(d.url) || sameSite(early.url, d.url))) this.onPageShown(d.tabId, early.url);
+        return;
+      }
+    }
     // Is the tab really going there? While the user types in the address bar, Safari
     // preloads the top hit — that fires this event, but the tab keeps showing its page.
     const shown = await this.goesThere(d.tabId, d.url, started);
-    this.note({ ev: "before", tab: d.tabId, host: host(d.url), shown, empty, ms: Date.now() - started, keys: Object.keys(d).join(",") });
+    this.note({ ev: "before", tab: d.tabId, host: host(d.url), shown, empty, ms: Date.now() - started });
     if (shown === "gone") return;
     if (shown === "no") {
-      this.preloads.set(d.tabId, { url: strip(d.url), at: Date.now(), empty });
+      this.preloads.set(d.tabId, { url: strip(d.url), target, at: Date.now(), empty, needsVisible: false });
       return;
     }
     if (this.dedupe(d.tabId, d.url)) return;
@@ -207,28 +238,62 @@ export class RoutingEngine {
   /** Whether a navigation that just started is the tab's own ("yes"), a background
    *  preload that the tab doesn't show ("no"), or in a tab that doesn't exist ("gone"). */
   private async goesThere(tabId: number, url: string, since: number): Promise<"yes" | "no" | "gone"> {
-    const want = strip(url);
+    // The same site counts too: many sites redirect right away (anny.eu → www.anny.eu/…).
+    const same = (u: unknown) => !!u && (strip(String(u)) === strip(url) || sameSite(String(u), url));
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    for (let i = 0; i < 30; i++) {
+    const deadline = Date.now() + 2200;
+    for (let i = 0; Date.now() < deadline; i++) {
       const t = await browser.tabs.get(tabId).catch(() => null);
       if (!t) return "gone";
-      if (t.url && strip(String(t.url)) === want) return "yes";
-      if (t.pendingUrl && strip(String(t.pendingUrl)) === want) return "yes";
-      if (this.committedSince(tabId, url, since)) return "yes";
+      if (same(t.url) || same(t.pendingUrl)) return "yes";
+      const c = this.commits.get(tabId);
+      if (c && c[1] >= since && same(c[0])) return "yes";
       await sleep(i < 10 ? 15 : 100);
     }
     return "no";
+  }
+
+  /** Whether Orbit's content script runs on this site (Safari may limit site access). */
+  private async canReadPage(url: string) {
+    try {
+      const origin = new URL(url).origin + "/*";
+      const r = await browser.permissions?.contains?.({ origins: [origin] });
+      return r !== false;
+    } catch { return true; }
+  }
+
+  /** The content script of a page reports that the page is shown (visible, not a hidden
+   *  preload): route it if Orbit was waiting for exactly that. */
+  private shownPages = new Map<number, { url: string; at: number }>();
+  onPageShown(tabId: number | undefined, url: string) {
+    if (typeof tabId !== "number" || !/^https?:/i.test(url)) return;
+    this.shownPages.set(tabId, { url, at: Date.now() });
+    if (this.shownPages.size > 50) this.shownPages.delete(this.shownPages.keys().next().value!);
+    let key = tabId;
+    let p = this.preloads.get(tabId);
+    if (!p) {
+      // Swapped in as another tab: the newest waiting entry for the same site.
+      for (const [k, v] of this.preloads) if (sameSite(v.url, url) && (!p || v.at > p.at)) { p = v; key = k; }
+    }
+    this.onShownFor(key, tabId, url, p, "visible");
   }
 
   /** The tab now shows a page: if it is one Safari had preloaded and a rule sends it
    *  elsewhere, the user did open it (pressed Return on the suggestion) — route it now. */
   private onShown(tabId: number, url: string, via: string) {
     const p = this.preloads.get(tabId);
+    // For empty tabs the tab's URL also changes for preloads: only the page itself counts.
+    if (!p || p.needsVisible) return;
+    this.onShownFor(tabId, tabId, url, p, via);
+  }
+
+  private onShownFor(key: number, tabId: number, url: string, p: { url: string; target: string; at: number; empty: boolean } | undefined, via: string) {
     if (!p || !/^https?:/i.test(url)) return;
-    if (Date.now() - p.at > 120000) { this.preloads.delete(tabId); return; }
-    if (strip(url) !== p.url) return;
-    this.preloads.delete(tabId);
-    const target = this.target(url);
+    if (Date.now() - p.at > 120000) { this.preloads.delete(key); return; }
+    if (strip(url) !== p.url && !sameSite(url, p.url)) return;
+    const target = this.target(url) || this.target(p.url);
+    if (target !== p.target) return;
+    this.preloads.delete(key);
     this.note({ ev: "shown", via, tab: tabId, host: host(url), routed: !!target });
     if (!target || this.deps.isAgentTab(tabId) || this.dedupe(tabId, url)) return;
     this.route(tabId, url, target, { kind: "navigation", empty: p.empty, stopped: false, started: Date.now() }).catch(() => {});
