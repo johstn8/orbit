@@ -1,12 +1,17 @@
 #!/bin/zsh
-# Installs the built app into ~/Applications (or /Applications with --system),
-# makes it the only registered copy, and starts it in the background.
+# Installs the built app into /Applications (or ~/Applications with --user),
+# makes it the only registered copy (a copy in the other folder is removed, so Safari
+# never sees two Orbit extensions), and starts it in the background.
 # Orbit was called "Safari Agent" before 1.0 (and briefly "Bearing"); an old copy is replaced (same
 # bundle identifier, so Safari keeps the extension, its settings and history).
 set -euo pipefail
 ROOT=${0:A:h:h}
-DEST="$HOME/Applications"
-[[ "${1:-}" == "--system" ]] && DEST="/Applications"
+DEST="/Applications"
+OTHER="$HOME/Applications"
+if [[ "${1:-}" == "--user" ]]; then DEST="$HOME/Applications"; OTHER="/Applications"; fi
+if [ ! -w "$DEST" ] && [ "$DEST" = "/Applications" ]; then
+  echo "/Applications isn't writable for this account (not an administrator). Use: scripts/install.sh --user" >&2; exit 1
+fi
 SRC="$ROOT/build/Orbit.app"
 [ -d "$SRC" ] || { echo "Build first: scripts/build.sh" >&2; exit 1; }
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -17,7 +22,7 @@ pkill -f "$PATTERN" 2>/dev/null || true
 for _ in {1..50}; do pgrep -f "$PATTERN" >/dev/null || break; sleep 0.1; done
 pkill -9 -f "$PATTERN" 2>/dev/null || true
 mkdir -p "$DEST"
-for old in "$DEST/Safari Agent.app" "$DEST/Bearing.app" "$ROOT/build/Safari Agent.app" "$ROOT/build/Bearing.app"; do
+for old in "$DEST/Safari Agent.app" "$DEST/Bearing.app" "$OTHER/Orbit.app" "$OTHER/Safari Agent.app" "$OTHER/Bearing.app" "$ROOT/build/Safari Agent.app" "$ROOT/build/Bearing.app"; do
   if [ -d "$old" ]; then "$LSREGISTER" -u "$old" >/dev/null 2>&1 || true; rm -rf "$old"; fi
 done
 rm -rf "$DEST/Orbit.app"

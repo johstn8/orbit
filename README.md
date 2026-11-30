@@ -55,7 +55,7 @@ git clone https://github.com/johstn8/orbit.git
 cd orbit && scripts/build.sh && scripts/install.sh
 ```
 
-This puts `Orbit.app` in `~/Applications` and starts it. Orbit lives in the menu bar (two stars).
+This puts `Orbit.app` in `/Applications` (or `~/Applications` with `scripts/install.sh --user`, for accounts that aren't administrators) and starts it. Orbit lives in the menu bar (two stars).
 
 **2. Signing (recommended).** Do this before building, so Safari keeps Orbit enabled across restarts. It's free:
 1. In **Xcode › Settings › Accounts**, add your Apple ID.
@@ -155,7 +155,7 @@ git pull && scripts/build.sh && scripts/install.sh
 
 To uninstall:
 1. Quit Orbit from the menu bar.
-2. Delete `~/Applications/Orbit.app`.
+2. Delete `/Applications/Orbit.app` (or `~/Applications/Orbit.app` if you installed with `--user`).
 3. To remove its data, delete `~/Library/Application Support/SafariAgent`.
 4. In Keychain Access, delete the item `dev.local.SafariAgent.chatgpt`.
 5. If Orbit was your default browser, choose Safari again in **System Settings › Desktop & Dock › Default web browser**.

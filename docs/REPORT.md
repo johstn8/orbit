@@ -147,6 +147,11 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.18: installed in /Applications
+
+- `scripts/install.sh` now installs to `/Applications` by default (`--user` installs to `~/Applications`, for accounts that aren't administrators). A copy in the other folder is unregistered and removed, so Safari never sees two Orbit extensions.
+- Verified after moving the installed copy from `~/Applications`: one registered extension (`/Applications/Orbit.app/…/SafariAgentExtension.appex`, 1.1.18), both connected profiles on 1.1.18, Accessibility and Automation still allowed, profile colors still read from Safari (Full Disk Access kept).
+
 ## 1.1.17: Orbit stays out of ⌘Tab
 
 - **Orbit sometimes showed up in ⌘Tab.** Orbit becomes a regular app while its settings window is open and went back to a menu bar app only when that window was closed. A settings window left open (on another Space or behind other windows) or a hidden app kept it in ⌘Tab and the Dock.
