@@ -269,7 +269,13 @@ textarea {
 textarea::placeholder { color: var(--fg-3); }
 .composer-bar { display: flex; align-items: center; gap: 4px; margin-top: 2px; container-type: inline-size; min-width: 0; }
 /* Narrow sidebar (or strong zoom): options shrink to their icons so Send stays visible. */
-@container (max-width: 330px) {
+/* The approval option gives way first (ellipsis), then shows only its shield. */
+.composer-bar .picker, .composer-bar .send, .composer-bar .pill.attach { flex: none; }
+.composer-bar .approval-picker { flex: 0 1 auto; min-width: 0; }
+.approval-picker .pill { max-width: 100%; min-width: 0; }
+.pill .pill-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pill svg { flex: none; }
+@container (max-width: 380px) {
   .pill { padding: 6px 7px; }
   .pill .pill-text, .pm-effort { display: none; }
 }

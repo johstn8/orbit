@@ -445,7 +445,7 @@ const COMPUTER: { id: ComputerAccess; title: string; sub: string }[] = [
   { id: "full", title: "Broader access", sub: "Files in your home folder; changes and commands ask first." },
 ];
 
-const SCOPE_SHORT: Record<TabScope, string> = { tab: "", window: " · all tabs", all: " · all profiles" };
+const SCOPE_TITLE: Record<TabScope, string> = { tab: "this tab", window: "all tabs in this window", all: "all windows and profiles" };
 
 const APPROVAL_LABEL: Record<ApprovalMode, string> = { sensitive: "Ask for sensitive", always: "Ask every time", never: "Approve for me" };
 
@@ -458,9 +458,9 @@ function ApprovalPill({ s }: { s: PanelState }) {
     { id: "never", title: "Approve for me", sub: "Act without asking (closing tabs still asks)" },
   ];
   return (
-    <div className="picker" ref={ref}>
-      <button className={`pill ${s.settings.approvalMode === "never" ? "warn" : ""}`} onClick={() => setOpen(!open)} title="When to ask before acting">
-        {I.shield}<span className="pill-text">{APPROVAL_LABEL[s.settings.approvalMode]}{SCOPE_SHORT[s.settings.tabScope] || ""}{s.agent.computerAccess !== "none" ? " · files" : ""}</span>
+    <div className="picker approval-picker" ref={ref}>
+      <button className={`pill ${s.settings.approvalMode === "never" ? "warn" : ""}`} onClick={() => setOpen(!open)} title={`When to ask before acting · Access: ${SCOPE_TITLE[s.settings.tabScope] || "this tab"}${s.agent.computerAccess !== "none" ? ", files on this Mac" : ""}`}>
+        {I.shield}<span className="pill-text">{APPROVAL_LABEL[s.settings.approvalMode]}</span>
       </button>
       {open && (
         <div className="menu left" role="menu">
