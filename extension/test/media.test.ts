@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { shiftMedia, shiftSheetText } from "../src/content/media";
+import { shiftMedia, shiftSheetText, shiftVw } from "../src/content/media";
 
 describe("shiftMedia", () => {
   it("shifts min/max width by the reserve", () => {
@@ -29,5 +29,20 @@ describe("shiftSheetText", () => {
     expect(out).toContain("url(https://cdn.example.com/css/img/a.png)");
     expect(out).toContain("(max-width: 600px);");
     expect(out).toContain("url(data:x)");
+  });
+});
+
+describe("shiftVw", () => {
+  it("measures vw against the page area beside the sidebar", () => {
+    expect(shiftVw("min(28rem, 35vw)", 440)).toBe("min(28rem, calc((100vw - 440px) * 0.35))");
+    expect(shiftVw("100dvw", 440)).toBe("calc((100vw - 440px) * 1)");
+    expect(shiftVw("-50vw", 440)).toBe("calc((100vw - 440px) * -0.5)");
+  });
+  it("leaves class names, zero and the closed state alone", () => {
+    expect(shiftVw(".w-50vw{width:0vw}", 440)).toBe(".w-50vw{width:0vw}");
+    expect(shiftVw("35vw", 0)).toBe("35vw");
+  });
+  it("is applied to fetched sheet copies", () => {
+    expect(shiftSheetText(".t{max-width:35vw}", 440, "https://a.example/")).toBe(".t{max-width:calc((100vw - 440px) * 0.35)}");
   });
 });

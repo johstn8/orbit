@@ -77,6 +77,22 @@ import { shiftMedia, RESERVE_ATTR } from "./media";
     } catch { /* ignore */ }
   }
 
+  // Popups placed by libraries like Popper/Floating UI stay inside the viewport they
+  // measure (visualViewport.width, <html>.clientWidth): that is the page area too.
+  const narrow = (obj: any, proto: any, prop: string) => {
+    const d = obj && (Object.getOwnPropertyDescriptor(obj, prop) || Object.getOwnPropertyDescriptor(proto, prop));
+    if (!d?.get || d.configurable === false) return;
+    const get = d.get;
+    try {
+      Object.defineProperty(obj, prop, {
+        configurable: true, enumerable: true,
+        get() { const v = get.call(this); return current ? Math.max(0, v - current) : v; },
+      });
+    } catch { /* ignore */ }
+  };
+  try { narrow(window.visualViewport, (window as any).VisualViewport?.prototype, "width"); } catch { /* ignore */ }
+  narrow(root, Element.prototype, "clientWidth");
+
   new MutationObserver(() => {
     const r = reserve();
     if (r === current) return;

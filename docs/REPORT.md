@@ -147,6 +147,12 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.23: popups and vw sizes beside the sidebar
+
+- Lengths in `vw` in the page's stylesheets (e.g. Artemis limits its course title to `35vw`) are measured against the page area beside the sidebar, so headers no longer push their right-most items (the account picture) under the edge. Restored exactly when the sidebar closes.
+- Popups placed by Popper/Floating UI (e.g. Artemis' "Access your Repository" menu) stay inside the page area: in the page's world `visualViewport.width` and `<html>.clientWidth` leave out the sidebar, like `innerWidth` already did.
+- Tests: TS 61/61 (new `shiftVw` cases). Not checked visually in Safari.
+
 ## 1.1.22: composer bar no longer overflows
 
 - The approval option showed "Ask for sensitive · all tabs · files", which ran into the model name. It now shows only the approval mode; tab access and file access are in its tooltip (and its menu). The option shrinks first (ellipsis) and below 380 px shows only its shield; the attach button, model picker and Send never shrink.

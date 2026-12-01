@@ -30,11 +30,23 @@ export function shiftMedia(text: string, reserve: number): string {
   });
 }
 
+/** Viewport-width lengths (50vw, also svw/lvw/dvw) measured against the page area beside
+ *  the sidebar instead of the whole window (pure). Class names like .w-50vw stay. */
+export function shiftVw(text: string, reserve: number): string {
+  if (!reserve || !/\dvw/i.test(text.replace(/[sld]vw/gi, "vw"))) return text;
+  return text.replace(/(?<![\w.\-#])(-?\d*\.?\d+)([sld]?vw)\b/gi, (_m, num: string) => {
+    const n = parseFloat(num);
+    if (!n) return _m;
+    return `calc((100vw - ${reserve}px) * ${fmt(n / 100)})`;
+  });
+}
+
 /** Shifts the @media / @import conditions of a whole stylesheet's text and makes its
  *  relative url()s absolute (for sheets Orbit has to re-insert as inline styles). */
 export function shiftSheetText(css: string, reserve: number, base: string): string {
   let out = css.replace(/@media([^{;]+)\{/gi, (_m, q: string) => "@media" + shiftMedia(q, reserve) + "{");
   out = out.replace(/@import([^;]+);/gi, (_m, rest: string) => "@import" + shiftMedia(rest, reserve) + ";");
+  out = shiftVw(out, reserve);
   out = out.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (m, q: string, u: string) => {
     if (/^(data:|https?:|blob:|#|about:)/i.test(u.trim())) return m;
     try { return `url(${q}${new URL(u.trim(), base).href}${q})`; } catch { return m; }
@@ -42,6 +54,7 @@ export function shiftSheetText(css: string, reserve: number, base: string): stri
   return out;
 }
 
+const NEEDS_COPY = /@media[^{]*width|@import[^;]*width|\dvw\b/i;
 const GROUPING = (r: CSSRule) => "cssRules" in r && !(r instanceof CSSStyleRule);
 
 export function createMediaShifter(isOurs: (n: Node) => boolean) {
@@ -72,9 +85,39 @@ export function createMediaShifter(isOurs: (n: Node) => boolean) {
     if (reserve) touched.add(list); else touched.delete(list);
   };
 
+  // Declarations with vw lengths (e.g. max-width: 35vw), originals kept for restoring.
+  const declOriginal = new WeakMap<CSSStyleDeclaration, Map<string, [string, string]>>();
+  const declTouched = new Set<CSSStyleDeclaration>();
+  const declNone = new WeakSet<CSSStyleDeclaration>();   // checked, no vw lengths
+  const setDecl = (style: CSSStyleDeclaration) => {
+    let orig = declOriginal.get(style);
+    if (!orig) {
+      if (declNone.has(style)) return;
+      if (!/vw/i.test(style.cssText)) { declNone.add(style); return; }
+      orig = new Map();
+      for (let i = 0; i < style.length; i++) {
+        const prop = style[i];
+        const v = style.getPropertyValue(prop);
+        if (/\dvw/i.test(v.replace(/[sld]vw/gi, "vw")) && !/url\(/i.test(v)) orig.set(prop, [v, style.getPropertyPriority(prop)]);
+      }
+      if (!orig.size) { declNone.add(style); return; }
+      declOriginal.set(style, orig);
+    }
+    for (const [prop, [v, prio]] of orig) {
+      const want = shiftVw(v, reserve);
+      if (style.getPropertyValue(prop) !== want) { try { style.setProperty(prop, want, prio); } catch { /* ignore */ } }
+    }
+    if (reserve) declTouched.add(style); else declTouched.delete(style);
+  };
+
   const walkRules = (rules: CSSRuleList) => {
     for (let i = 0; i < rules.length; i++) {
       const r = rules[i] as any;
+      if (r instanceof CSSStyleRule) {
+        setDecl(r.style);
+        if (r.cssRules?.length) { try { walkRules(r.cssRules); } catch { /* ignore */ } }
+        continue;
+      }
       if (r instanceof CSSMediaRule) setList(r.media);
       if (r instanceof CSSImportRule) {
         if (r.media) setList(r.media);
@@ -113,12 +156,12 @@ export function createMediaShifter(isOurs: (n: Node) => boolean) {
       if (!r?.ok || typeof r.css !== "string") { failed.add(href); return; }
       cssCache.set(href, r.css);
       // Only sheets that actually depend on the width need a copy.
-      if (!/@media[^{]*width|@import[^;]*width/i.test(r.css)) { failed.add(href); return; }
+      if (!NEEDS_COPY.test(r.css)) { failed.add(href); return; }
       if (reserve && (sheet.ownerNode as Node | null)?.isConnected) makeCopy(sheet, href, r.css);
     }).catch(() => { fetching.delete(href); failed.add(href); });
   };
   const makeCopy = (sheet: CSSStyleSheet, href: string, css: string) => {
-    if (!/@media[^{]*width|@import[^;]*width/i.test(css)) return;
+    if (!NEEDS_COPY.test(css)) return;
     const owner = sheet.ownerNode as Element | null;
     if (!owner?.parentNode) return;
     const style = document.createElement("style");
@@ -157,6 +200,11 @@ export function createMediaShifter(isOurs: (n: Node) => boolean) {
       if (orig !== undefined && list.mediaText !== orig) { try { list.mediaText = orig; } catch { /* ignore */ } }
     }
     touched.clear();
+    for (const style of declTouched) {
+      const orig = declOriginal.get(style);
+      if (orig) for (const [prop, [v, prio]] of orig) { try { style.setProperty(prop, v, prio); } catch { /* ignore */ } }
+    }
+    declTouched.clear();
     for (const [sheet, copy] of copies) {
       copy.style.remove();
       try { sheet.disabled = false; } catch { /* ignore */ }
@@ -213,6 +261,6 @@ export function createMediaShifter(isOurs: (n: Node) => boolean) {
       if (px) { scan(); start(); } else { stop(); restoreAll(); }
     },
     get reserve() { return reserve; },
-    stats: () => ({ shifted: touched.size, copies: copies.size }),
+    stats: () => ({ shifted: touched.size, vw: declTouched.size, copies: copies.size }),
   };
 }
