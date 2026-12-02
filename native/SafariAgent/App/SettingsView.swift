@@ -299,7 +299,7 @@ struct ProfilesPane: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { registry.syncFromSafari() }
+        .onAppear { registry.syncFromSafariInBackground() }
     }
 
     /// "Updated 17:42 ⟳" — spins while reading Safari and confirms with a checkmark.

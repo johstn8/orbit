@@ -36,8 +36,8 @@ final class ProfileRegistry: ObservableObject {
     static let placeholderPrefix = "safari:"
 
     func start() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.syncFromSafari() }
-        syncTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.syncFromSafari() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.syncFromSafariInBackground() }
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.syncFromSafariInBackground() }
     }
 
     func setConnected(_ s: Set<String>) {
@@ -184,18 +184,63 @@ final class ProfileRegistry: ObservableObject {
         accessibilityTrusted = AXIsProcessTrustedWithOptions(opts)
     }
 
+    /// What Safari tells about its profiles. Reading it asks Safari over Accessibility,
+    /// which can stall for seconds while Safari is busy, so it can run off the main thread.
+    struct SafariSnapshot {
+        let menu: [SafariAX.MenuItem]
+        let icons: [String: String]
+        let db: SafariProfileStore.Result
+    }
+
+    static func readSafari() -> Swift.Result<SafariSnapshot, SyncFailure> {
+        guard SafariAX.safariApp() != nil else { return .failure(SyncFailure("Open Safari to read its profiles.")) }
+        guard let menu = SafariAX.profileMenu(), !menu.isEmpty else { return .failure(SyncFailure("Couldn't read Safari's File ▸ New Window menu.")) }
+        var icons: [String: String] = [:]
+        for w in SafariAX.windowProfiles() { if let icon = w.icon, icons[w.name] == nil { icons[w.name] = icon } }
+        return .success(SafariSnapshot(menu: menu, icons: icons, db: SafariProfileStore.read()))
+    }
+
+    struct SyncFailure: Error { let message: String; init(_ m: String) { message = m } }
+
+    private let syncQueue = DispatchQueue(label: "orbit.safari-sync", qos: .utility)
+    private var backgroundSyncRunning = false
+
+    /// Like `syncFromSafari`, but reads Safari on a background queue and applies the result
+    /// on the main thread, so the shortcut and the picker never wait for Safari.
+    func syncFromSafariInBackground() {
+        refreshTrust()
+        guard accessibilityTrusted else { note("Allow Accessibility for Orbit to read your Safari profiles."); return }
+        guard !backgroundSyncRunning else { return }
+        backgroundSyncRunning = true
+        syncQueue.async { [weak self] in
+            let result = Self.readSafari()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.backgroundSyncRunning = false
+                switch result {
+                case .success(let snap): self.apply(snap)
+                case .failure(let f): self.note(f.message)
+                }
+            }
+        }
+    }
+
     /// Read profiles, order, icons (and colors when allowed) from Safari and apply them to
-    /// every profile that isn't customized. Cheap; runs at launch, every minute, when the
-    /// picker opens and when Settings show the profiles.
+    /// every profile that isn't customized. Blocks until Safari answers: used where the
+    /// caller needs the result right away (Settings, the test driver).
     @discardableResult
     func syncFromSafari() -> String {
         refreshTrust()
         guard accessibilityTrusted else { return note("Allow Accessibility for Orbit to read your Safari profiles.") }
-        guard SafariAX.safariApp() != nil else { return note("Open Safari to read its profiles.") }
-        guard let menu = SafariAX.profileMenu(), !menu.isEmpty else { return note("Couldn't read Safari's File ▸ New Window menu.") }
-        var icons: [String: String] = [:]
-        for w in SafariAX.windowProfiles() { if let icon = w.icon, icons[w.name] == nil { icons[w.name] = icon } }
-        let db = SafariProfileStore.read()
+        switch Self.readSafari() {
+        case .success(let snap): return apply(snap)
+        case .failure(let f): return note(f.message)
+        }
+    }
+
+    @discardableResult
+    private func apply(_ snap: SafariSnapshot) -> String {
+        let menu = snap.menu, icons = snap.icons, db = snap.db
         switch db {
         case .ok: colorSource = "Colors from Safari"
         case .noAccess: colorSource = "Colors need Full Disk Access"
@@ -272,7 +317,7 @@ final class ProfileRegistry: ObservableObject {
         return note("Updated from Safari at \(time): \(names.joined(separator: ", ")).")
     }
 
-    private func note(_ s: String) -> String {
+    @discardableResult private func note(_ s: String) -> String {
         syncResult = s
         return s
     }

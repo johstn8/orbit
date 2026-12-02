@@ -51,6 +51,12 @@ final class PickerController: NSObject, NSWindowDelegate {
     private var completion: ((String?) -> Void)?
     private var keyMonitor: Any?
     private var finished = false
+    /// The panel and its SwiftUI view are kept between openings: building a screen-sized
+    /// window and laying out SwiftUI from scratch on every press made the shortcut feel slow.
+    private var cachedPanel: PickerPanel?
+    private var cachedHost: NSHostingView<PickerRoot>?
+    /// Bumped on every opening so a closing animation from before can't hide the new one.
+    private var generation = 0
 
     var isShowing: Bool { panel != nil }
     /// The display the picker was last shown on (windows are opened or moved there).
@@ -88,21 +94,35 @@ final class PickerController: NSObject, NSWindowDelegate {
         model.onPick = { [weak self] id in self?.close(with: id, animated: true) }
         model.onDismiss = { [weak self] in self?.close(with: nil, animated: true) }
 
-        let p = PickerPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        p.isFloatingPanel = true
-        p.level = .popUpMenu
-        p.backgroundColor = .clear
-        p.isOpaque = false
-        p.hasShadow = false
-        p.hidesOnDeactivate = false
-        p.becomesKeyOnlyIfNeeded = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        p.isReleasedWhenClosed = false
-        p.delegate = self
+        generation += 1
+        let p: PickerPanel
+        if let cached = cachedPanel {
+            p = cached
+        } else {
+            p = PickerPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isFloatingPanel = true
+            p.level = .popUpMenu
+            p.backgroundColor = .clear
+            p.isOpaque = false
+            p.hasShadow = false
+            p.hidesOnDeactivate = false
+            p.becomesKeyOnlyIfNeeded = false
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+            p.isReleasedWhenClosed = false
+            p.delegate = self
+            cachedPanel = p
+        }
         p.setFrame(frame, display: false)
-        let host = NSHostingView(rootView: PickerRoot(model: model, screenSize: frame.size))
-        host.frame = NSRect(origin: .zero, size: frame.size)
-        p.contentView = host
+        let root = PickerRoot(model: model, screenSize: frame.size)
+        if let host = cachedHost {
+            host.rootView = root
+            host.frame = NSRect(origin: .zero, size: frame.size)
+        } else {
+            let host = NSHostingView(rootView: root)
+            host.frame = NSRect(origin: .zero, size: frame.size)
+            p.contentView = host
+            cachedHost = host
+        }
         p.keyHandler = { [weak self] e in self?.handleKey(e) ?? false }
         p.onCancel = { [weak self] in self?.close(with: nil, animated: true) }
         panel = p
@@ -152,10 +172,12 @@ final class PickerController: NSObject, NSWindowDelegate {
         let cb = completion
         completion = nil
         let p = panel
+        let gen = generation
         let done = { [weak self] in
+            // A newer opening reuses the same panel: leave it on screen.
+            guard let self, self.generation == gen else { return }
             p?.orderOut(nil)
-            p?.close()
-            if self?.panel === p { self?.panel = nil }
+            if self.panel === p { self.panel = nil }
         }
         if animated {
             withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) { model.visible = false }

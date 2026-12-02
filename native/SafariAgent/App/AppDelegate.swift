@@ -269,12 +269,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @MainActor
     func showPicker() {
-        ProfileRegistry.shared.syncFromSafari()
+        // Show at once with the profiles already known; reading Safari can stall, so it
+        // runs in the background and the next opening has its result.
         PickerController.shared.show(url: nil) { [weak self] id in
             guard let id else { return }
             SettingsStore.shared.update { $0.lastPickedProfile = id }
             self?.focus(profile: id, screen: PickerController.shared.lastScreen)
         }
+        ProfileRegistry.shared.syncFromSafariInBackground()
     }
 
     func focus(profile id: String, screen: NSScreen? = nil) {

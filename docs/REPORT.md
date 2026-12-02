@@ -147,6 +147,16 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.24: the picker shortcut opens at once
+
+Pressing the shortcut sometimes took seconds before the picker appeared. Before showing
+it, Orbit read Safari's profiles over Accessibility on the main thread (File ▸ New Window
+and every window); while Safari was busy those calls stalled, and the minute timer doing
+the same read could block a press too. Reading Safari now runs on a background queue and
+only applying the result happens on the main thread; the picker shows the profiles already
+known and the read starts after it is on screen. The picker's screen-sized panel and its
+SwiftUI view are also kept between openings instead of being built on every press.
+
 ## 1.1.23: popups and vw sizes beside the sidebar
 
 - Lengths in `vw` in the page's stylesheets (e.g. Artemis limits its course title to `35vw`) are measured against the page area beside the sidebar, so headers no longer push their right-most items (the account picture) under the edge. Restored exactly when the sidebar closes.
