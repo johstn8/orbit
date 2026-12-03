@@ -376,6 +376,13 @@ enum SafariAX {
         return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
     }
     private static func children(_ e: AXUIElement) -> [AXUIElement] { (attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] }
+    /// Only the first `count` children. Safari's File menu can hold thousands of hidden items;
+    /// asking for all of them over Accessibility runs into the timeout and returns nothing.
+    private static func children(_ e: AXUIElement, first count: Int) -> [AXUIElement] {
+        var v: CFArray?
+        guard AXUIElementCopyAttributeValues(e, kAXChildrenAttribute as CFString, 0, count, &v) == .success else { return [] }
+        return (v as? [AXUIElement]) ?? []
+    }
     private static func title(_ e: AXUIElement) -> String { (attr(e, kAXTitleAttribute) as? String) ?? "" }
     private static func identifier(_ e: AXUIElement) -> String { (attr(e, kAXIdentifierAttribute) as? String) ?? "" }
 
@@ -406,11 +413,17 @@ enum SafariAX {
 
     /// The per-profile items of File ▸ New Window, in Safari's order (no private window).
     static func profileMenu() -> [MenuItem]? {
+        let items = readProfileMenu()
+        if let items, !items.isEmpty { cachedMenu = items }
+        return items
+    }
+
+    private static func readProfileMenu() -> [MenuItem]? {
         guard let app = safariElement(), let bar = attr(app, kAXMenuBarAttribute) else { return nil }
         let menus = children(bar as! AXUIElement)
         guard menus.count > 2 else { return nil }
         for menu in children(menus[2]) {  // Apple, Safari, File
-            for item in children(menu) {
+            for item in children(menu, first: 12) {  // New Window is near the top
                 guard let sub = children(item).first else { continue }
                 let entries = children(sub)
                 guard entries.contains(where: { (attr($0, kAXMenuItemCmdCharAttribute) as? String)?.uppercased() == "N" }) else { continue }
@@ -587,9 +600,34 @@ enum SafariAX {
     @discardableResult
     static func press(_ e: AXUIElement) -> Bool { AXUIElementPerformAction(e, kAXPressAction as CFString) == .success }
 
+    /// Opens a new window of the profile through File ▸ New Window. Walking Safari's menus
+    /// over Accessibility takes a second or more while Safari is busy, so the menu items from
+    /// the last read are tried first; the menu is only read again when they are gone (Safari
+    /// rebuilds the menu when profiles change) or the press fails. A busy Safari can also
+    /// miss one read, so it gets a second try before the profile counts as missing.
     static func pressNewWindow(profileName: String) -> Bool {
-        guard let items = profileMenu(), let item = items.first(where: { $0.name.caseInsensitiveCompare(profileName) == .orderedSame }) else { return false }
-        return press(item.element)
+        let match = { (items: [MenuItem]) in items.first { $0.name.caseInsensitiveCompare(profileName) == .orderedSame } }
+        if let item = match(cachedMenu), stillShows(item), press(item.element) { return true }
+        for attempt in 0..<2 {
+            if attempt > 0 { usleep(250_000) }
+            if let item = profileMenu().flatMap(match), press(item.element) { return true }
+        }
+        return false
+    }
+
+    /// The cached menu item still exists and still belongs to the same profile.
+    private static func stillShows(_ item: MenuItem) -> Bool {
+        let id = identifier(item.element)
+        if let p = menuIdentifierProfile(id) { return p.name == item.name }
+        return !title(item.element).isEmpty
+    }
+
+    private static let menuLock = NSLock()
+    private static var _cachedMenu: [MenuItem] = []
+    /// The profile items of File ▸ New Window from the last successful read.
+    static var cachedMenu: [MenuItem] {
+        get { menuLock.lock(); defer { menuLock.unlock() }; return _cachedMenu }
+        set { menuLock.lock(); _cachedMenu = newValue; menuLock.unlock() }
     }
 }
 

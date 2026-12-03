@@ -512,6 +512,21 @@ final class Hub {
                 if p["peek"] as? Bool != true { _ = try? await self.chatgpt.listModels(force: true) }
                 reply(.success(["headers": self.chatgpt.lastHeaders, "usage": UsageStore.shared.json()]))
             }
+        case "debug.menu_timing":
+            // Local test driver only: how long reading Safari's profile menu takes (names only).
+            guard c.role == "driver" else { return reply(.failure(AgentError("forbidden", "Not allowed."))) }
+            DispatchQueue.main.async {
+                let ms = { (t: Date) in Int(Date().timeIntervalSince(t) * 1000) }
+                var t = Date()
+                let cached = SafariAX.cachedMenu.map(\.name)
+                let cachedMs = ms(t)
+                t = Date()
+                let fresh = SafariAX.profileMenu()?.map(\.name)
+                let freshMs = ms(t)
+                t = Date()
+                let wins = SafariAX.windowProfiles().map(\.name)
+                reply(.success(["cached": cached, "cachedMs": cachedMs, "fresh": fresh as Any, "freshMs": freshMs, "windows": wins, "windowsMs": ms(t)]))
+            }
         case "debug.windows":
             // Local test driver only: Safari's windows as Orbit sees them (no titles or URLs).
             guard c.role == "driver" else { return reply(.failure(AgentError("forbidden", "Not allowed."))) }

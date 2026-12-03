@@ -147,6 +147,18 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.25: opening a profile without an open window
+
+Choosing a profile that had no window open said Safari had no such profile, and opening
+a new window took a while. Safari's File menu can hold thousands of hidden entries (8,382
+here); asking Accessibility for all of them ran into the 1.5 s timeout and returned
+nothing, so Orbit never found File ▸ New Window and fell back to the "no profile" notice.
+Orbit now reads only the first entries of the File menu (the profile items are at the top):
+reading the menu went from 1.5 s without a result to 2–15 ms, a full sync from Safari from
+1.8 s to under 40 ms. The menu items from the last read are kept and pressed directly; the
+menu is read again only when they are gone, with a second try if Safari is busy. Measured
+with the local test driver (`debug.menu_timing`); focusing an open window took 66 ms.
+
 ## 1.1.24: the picker shortcut opens at once
 
 Pressing the shortcut sometimes took seconds before the picker appeared. Before showing
