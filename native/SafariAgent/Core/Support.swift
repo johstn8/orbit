@@ -38,6 +38,9 @@ enum Paths {
     static var run: URL { support.appendingPathComponent("run", isDirectory: true) }
     static var claudeWorkdir: URL { support.appendingPathComponent("claude-workdir", isDirectory: true) }
     static var settingsFile: URL { support.appendingPathComponent("settings.json") }
+    /// Present while the user has quit Orbit: Safari's extension then doesn't start it again
+    /// in the background. Removed whenever Orbit starts.
+    static var quitMarker: URL { support.appendingPathComponent("quit-by-user") }
 
     static func ensure(_ url: URL) {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

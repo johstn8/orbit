@@ -147,6 +147,17 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.26: Quit means quit
+
+Quitting Orbit from its menu (or with ⌘Q) started it again within a second. Each Safari
+profile's extension keeps a connection to Orbit; when it dropped, the extension asked for the
+connection again and its native handler started Orbit in the background. Quitting now leaves
+a marker file (`quit-by-user` in Orbit's support folder); while it exists the handler doesn't
+start Orbit and the extension reports that Orbit was quit. Any start of Orbit removes it
+(opening it, login item, a link from another app), and the extensions then reconnect on
+their own. Tested: ⌘Q kept Orbit closed for 15 s (before: back after about 1 s); opening it
+again removed the marker and the extension reconnected.
+
 ## 1.1.25: opening a profile without an open window
 
 Choosing a profile that had no window open said Safari had no such profile, and opening

@@ -66,6 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if !CommandLine.arguments.contains("--background") { other.activate() }
             exit(0)
         }
+        // Started again (by the user, at login, for a link or by Safari's extension):
+        // the extension may start Orbit in the background again from now on.
+        try? FileManager.default.removeItem(at: Paths.quitMarker)
         watchActivation()
         Hub.shared.onStatusChange = { [weak self] in self?.model.refresh() }
         Hub.shared.start()
@@ -89,6 +92,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.model.refresh() }
         model.refresh()
+    }
+
+    /// Quit from the menu: Safari's extension would otherwise start Orbit again right away
+    /// when its connection drops, so leave a marker that tells it not to.
+    @objc func quitByUser(_ sender: Any?) {
+        Paths.ensure(Paths.support)
+        FileManager.default.createFile(atPath: Paths.quitMarker.path, contents: Data())
+        NSApp.terminate(sender)
     }
 
     private var launchedForURL = false
@@ -161,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
             .separator(),
-            item("Quit \(appDisplayName)", #selector(NSApplication.terminate(_:)), "q"),
+            item("Quit \(appDisplayName)", #selector(AppDelegate.quitByUser(_:)), "q"),
         ])
         _ = submenu("Edit", [
             item("Undo", Selector(("undo:")), "z"),
@@ -249,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ext.target = self
         menu.addItem(ext)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit \(appDisplayName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.addItem(withTitle: "Quit \(appDisplayName)", action: #selector(quitByUser(_:)), keyEquivalent: "q").target = NSApp
     }
 
     @objc func showPickerAction() { DispatchQueue.main.async { self.showPicker() } }

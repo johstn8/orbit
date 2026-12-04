@@ -44,6 +44,9 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         return "default"
     }
 
+    /// Set by Orbit when the user quits it; removed when Orbit starts again.
+    private static var quitMarker: URL { connectionFile.deletingLastPathComponent().appendingPathComponent("quit-by-user") }
+
     private static func readInfo() -> [String: Any]? {
         guard let d = try? Data(contentsOf: connectionFile),
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
@@ -77,6 +80,10 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     static func connectionInfo() -> [String: Any] {
         if helperRunning(), let info = readInfo() {
             return ["port": info["port"]!, "token": info["token"]!]
+        }
+        // The user quit Orbit: don't start it again behind their back.
+        if FileManager.default.fileExists(atPath: quitMarker.path) {
+            return ["error": "Orbit is not running (it was quit). Open Orbit to use it in Safari again."]
         }
         let before = (try? FileManager.default.attributesOfItem(atPath: connectionFile.path)[.modificationDate] as? Date) ?? .distantPast
         launchHelper()
