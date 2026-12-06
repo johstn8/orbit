@@ -6,6 +6,7 @@
 // Cookie values only travel over the authenticated loopback connection, are
 // never stored by Orbit and never reach the AI tools.
 import type { InstanceConfig } from "../shared/protocol";
+import { isLocalOnlyCookie } from "./localcookies";
 
 declare const browser: any;
 
@@ -90,7 +91,7 @@ export class SessionSync {
     for (const domain of domains) {
       const list = await browser.cookies.getAll({ domain, ...(storeId ? { storeId } : {}) }).catch(() => []);
       for (const c of list || []) {
-        if (c.partitionKey || !domains.some((d) => matches(c.domain, d))) continue;
+        if (c.partitionKey || isLocalOnlyCookie(c.name) || !domains.some((d) => matches(c.domain, d))) continue;
         const k = `${c.name}|${c.domain}|${c.path}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -109,7 +110,7 @@ export class SessionSync {
     browser.cookies?.onChanged?.addListener((info: any) => {
       if (Date.now() < this.mutedUntil) return;
       const c = this.deps.config();
-      if (!c || !info?.cookie) return;
+      if (!c || !info?.cookie || isLocalOnlyCookie(info.cookie.name)) return;
       if (this.store && info.cookie.storeId && info.cookie.storeId !== this.store) return;
       for (const site of c.sharing) {
         // The source and every target report changes: sites like Google and ChatGPT replace
@@ -135,6 +136,7 @@ export class SessionSync {
       const list = await browser.cookies.getAll({ domain, ...(storeId ? { storeId } : {}) });
       for (const c of list || []) {
         if (c.partitionKey) continue; // partitioned (third-party) cookies stay where they are
+        if (isLocalOnlyCookie(c.name)) continue; // bound to this browser (bot protection, analytics)
         if (!domains.some((d) => matches(c.domain, d))) continue;
         const key = `${c.name}|${c.domain}|${c.path}`;
         if (seen.has(key)) continue;
@@ -157,7 +159,7 @@ export class SessionSync {
     let set = 0, failed = 0, removed = 0;
     const incoming = new Set(cookies.map((c) => `${c.name}|${c.domain}|${c.path}`));
     for (const c of cookies) {
-      if (ex.has(String(c.name).toLowerCase())) continue;
+      if (ex.has(String(c.name).toLowerCase()) || isLocalOnlyCookie(c.name)) continue;
       const host = String(c.domain).replace(/^\./, "");
       const details: any = {
         url: `${c.secure ? "https" : "http"}://${host}${c.path || "/"}`,
@@ -185,7 +187,7 @@ export class SessionSync {
     for (const domain of mirror ? domains : []) {
       const list = await browser.cookies.getAll({ domain, ...inStore }).catch(() => []);
       for (const c of list || []) {
-        if (c.partitionKey || ex.has(String(c.name).toLowerCase()) || !domains.some((d) => matches(c.domain, d))) continue;
+        if (c.partitionKey || ex.has(String(c.name).toLowerCase()) || isLocalOnlyCookie(c.name) || !domains.some((d) => matches(c.domain, d))) continue;
         if (incoming.has(`${c.name}|${c.domain}|${c.path}`)) continue;
         try {
           await browser.cookies.remove({ url: `${c.secure ? "https" : "http"}://${String(c.domain).replace(/^\./, "")}${c.path}`, name: c.name, ...inStore });
@@ -197,7 +199,7 @@ export class SessionSync {
     const stray = await this.cleanStrayCopies(domains, storeId);
     // Read back: the login only counts as shared if the store now has the source's values.
     const check = await browser.cookies.getAll({ domain: domains[0], ...inStore }).catch(() => []);
-    const want = cookies.filter((c) => !ex.has(String(c.name).toLowerCase()) && matches(c.domain, domains[0]));
+    const want = cookies.filter((c) => !ex.has(String(c.name).toLowerCase()) && !isLocalOnlyCookie(c.name) && matches(c.domain, domains[0]));
     const have = new Map((check || []).map((c: any) => [`${c.name}|${c.domain}|${c.path}`, c.value]));
     const missingList = want.filter((c) => have.get(`${c.name}|${c.domain}|${c.path}`) !== c.value).map((c) => c.name);
     const verified = want.length - missingList.length;

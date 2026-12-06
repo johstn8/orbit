@@ -147,6 +147,22 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.27: shared logins keep browser-bound cookies local
+
+ChatGPT stopped answering in Safari ("No response from ChatGPT", a `bad URL` for the
+conversation request, HTTP 431 on a telemetry request) while it worked in a private window.
+Orbit's shared login for chatgpt.com/openai.com copied every cookie of the site between
+profiles, both ways, and the mirroring removed a profile's own copies. That included cookies
+bot protection binds to one browser (Cloudflare `__cf_bm`, `cf_clearance`, `_cfuvid`, …) and
+analytics ids; Cloudflare renews `__cf_bm` every 30 minutes, so the login was synced again
+and again. A built-in list (`localcookies.ts`: Cloudflare, Akamai, DataDome, Imperva,
+PerimeterX, common analytics) is now never exported, imported, mirrored away or compared,
+on top of the user's own exceptions. Login cookies such as ChatGPT's
+`__Secure-next-auth.session-token` parts are still shared (tests in `sessions.test.ts`).
+The chatgpt.com sharing was turned off for this user. Not verified: that the copied cookies
+caused the failure; cookies already copied stay until they expire or are removed.
+`scripts/install.sh --no-start` installs without starting Orbit.
+
 ## 1.1.26: Quit means quit
 
 Quitting Orbit from its menu (or with ⌘Q) started it again within a second. Each Safari

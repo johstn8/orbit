@@ -1,14 +1,20 @@
 #!/bin/zsh
 # Installs the built app into /Applications (or ~/Applications with --user),
 # makes it the only registered copy (a copy in the other folder is removed, so Safari
-# never sees two Orbit extensions), and starts it in the background.
+# never sees two Orbit extensions), and starts it in the background (not with --no-start).
 # Orbit was called "Safari Agent" before 1.0 (and briefly "Bearing"); an old copy is replaced (same
 # bundle identifier, so Safari keeps the extension, its settings and history).
 set -euo pipefail
 ROOT=${0:A:h:h}
 DEST="/Applications"
 OTHER="$HOME/Applications"
-if [[ "${1:-}" == "--user" ]]; then DEST="$HOME/Applications"; OTHER="/Applications"; fi
+START=1
+for arg in "$@"; do
+  case "$arg" in
+    --user) DEST="$HOME/Applications"; OTHER="/Applications" ;;
+    --no-start) START=0 ;;  # install only; Orbit stays quit if it was
+  esac
+done
 if [ ! -w "$DEST" ] && [ "$DEST" = "/Applications" ]; then
   echo "/Applications isn't writable for this account (not an administrator). Use: scripts/install.sh --user" >&2; exit 1
 fi
@@ -33,7 +39,7 @@ for c in Debug Release; do
   "$LSREGISTER" -u "$ROOT/build/DerivedData/Build/Products/$c/Safari Agent.app" >/dev/null 2>&1 || true
 done
 "$LSREGISTER" -f "$DEST/Orbit.app"
-open "$DEST/Orbit.app" --args --background
+if [ "$START" = 1 ]; then open "$DEST/Orbit.app" --args --background; fi
 echo "Installed: $DEST/Orbit.app"
 if pgrep -xq Safari; then
   echo "Safari is open, so it reloads Orbit's extension now: open pages need a reload to use Orbit again."
