@@ -300,7 +300,12 @@ final class NativeTools {
         let deadline = Date().addingTimeInterval(timeout)
         while p.isRunning && Date() < deadline { usleep(50_000) }
         var timedOut = false
-        if p.isRunning { timedOut = true; kill(-p.processIdentifier, SIGTERM); p.terminate() }
+        if p.isRunning {
+            timedOut = true
+            kill(-p.processIdentifier, SIGTERM); p.terminate()
+            // A command that ignores SIGTERM would otherwise keep this call waiting forever.
+            if !ClaudeCLI.waitForExit(p, seconds: 3) { kill(-p.processIdentifier, SIGKILL); kill(p.processIdentifier, SIGKILL) }
+        }
         p.waitUntilExit()
         out.fileHandleForReading.readabilityHandler = nil
         lock.lock(); processes[conversationId] = nil; lock.unlock()

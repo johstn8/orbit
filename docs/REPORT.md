@@ -147,6 +147,20 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.28: Orbit no longer crashes when the Claude CLI is slow
+
+Orbit quit unexpectedly after hours of running, and Safari then showed "Safari could not
+reach the Orbit app extension". The crash log: `NSInvalidArgumentException: -[NSConcreteTask
+terminationStatus]: task still running` in `ClaudeCLI.run`, called by the periodic Claude
+status check. When `claude --version` or `claude auth status` ran past its timeout, Orbit sent
+SIGTERM; the CLI quit by itself, its pipes closed at once and Orbit read the exit status 6 ms
+later, before Foundation had noticed the exit. `run` now waits until the process counts as
+ended (SIGKILL after 1 s), and returns no result for a process that can't be stopped. The
+command tool also escalates to SIGKILL when a command ignores SIGTERM (it waited forever).
+Reproduced in `native/Tests` (a process that exits on SIGTERM after a short delay, 40 rounds:
+crashed before, passes now). The extension's native handler now answers within 7 s, below
+the extension's 8 s limit, so a slow start shows its real reason.
+
 ## 1.1.27: shared logins keep browser-bound cookies local
 
 ChatGPT stopped answering in Safari ("No response from ChatGPT", a `bad URL` for the

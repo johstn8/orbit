@@ -58,7 +58,11 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         !NSRunningApplication.runningApplications(withBundleIdentifier: appBundleId).isEmpty
     }
 
-    private static func launchHelper() {
+    /// The extension stops waiting for this answer after 8 s; answer before that, so it shows
+    /// the real reason instead of "could not reach the Orbit app extension".
+    private static let answerWithin: TimeInterval = 7
+
+    private static func launchHelper(until deadline: Date) {
         // Prefer the copy macOS knows as Orbit (the installed one): the extension itself may
         // run from a stale build folder. Otherwise use the app that contains this extension
         // (<App>.app/Contents/PlugIns/<Ext>.appex).
@@ -74,7 +78,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             if let error { log.error("could not launch helper: \(error.localizedDescription, privacy: .public)") }
             sem.signal()
         }
-        _ = sem.wait(timeout: .now() + 5)
+        _ = sem.wait(timeout: .now() + max(0.5, deadline.timeIntervalSinceNow))
     }
 
     static func connectionInfo() -> [String: Any] {
@@ -85,16 +89,17 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         if FileManager.default.fileExists(atPath: quitMarker.path) {
             return ["error": "Orbit is not running (it was quit). Open Orbit to use it in Safari again."]
         }
+        let deadline = Date().addingTimeInterval(answerWithin)
         let before = (try? FileManager.default.attributesOfItem(atPath: connectionFile.path)[.modificationDate] as? Date) ?? .distantPast
-        launchHelper()
+        launchHelper(until: deadline)
         // Wait for the freshly launched helper to publish its connection file.
-        for _ in 0..<40 {
+        while Date() < deadline {
             usleep(150_000)
             let mod = (try? FileManager.default.attributesOfItem(atPath: connectionFile.path)[.modificationDate] as? Date) ?? .distantPast
             if mod > before, let info = readInfo() {
                 return ["port": info["port"]!, "token": info["token"]!]
             }
         }
-        return ["error": "The Safari Agent helper app is not running. Open “Safari Agent” from your Applications folder."]
+        return ["error": "Orbit didn't start in time. Open Orbit from your Applications folder; Safari connects again on its own."]
     }
 }

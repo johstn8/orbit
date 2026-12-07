@@ -61,9 +61,23 @@ enum ClaudeCLI {
         g.enter(); DispatchQueue.global().async { outData = out.fileHandleForReading.readDataToEndOfFile(); g.leave() }
         g.enter(); DispatchQueue.global().async { errData = err.fileHandleForReading.readDataToEndOfFile(); g.leave() }
         while p.isRunning && Date() < deadline { usleep(20_000) }
-        if p.isRunning { p.terminate(); usleep(200_000); if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        if p.isRunning {
+            p.terminate()
+            if !waitForExit(p, seconds: 1) { kill(p.processIdentifier, SIGKILL) }
+        }
         _ = g.wait(timeout: .now() + 2)
+        // Foundation learns that a process ended a moment after its pipes close, and reading
+        // terminationStatus before that throws (it ended Orbit when the CLI quit on SIGTERM).
+        // A process that can't be stopped at all (stuck in the kernel) gives no result.
+        guard waitForExit(p, seconds: 3) else { return nil }
         return RunResult(status: p.terminationStatus, stdout: String(decoding: outData, as: UTF8.self), stderr: String(decoding: errData, as: UTF8.self))
+    }
+
+    /// Waits until Foundation counts the process as ended; false if it still runs after `seconds`.
+    static func waitForExit(_ p: Process, seconds: TimeInterval) -> Bool {
+        let until = Date().addingTimeInterval(seconds)
+        while p.isRunning && Date() < until { usleep(10_000) }
+        return !p.isRunning
     }
 
     struct AuthStatus {

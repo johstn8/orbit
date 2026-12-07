@@ -402,5 +402,29 @@ do {
     check(PDFTools.safeName("../../etc/x") == "x.pdf" && PDFTools.safeName(".hidden.pdf") == "_.hidden.pdf", "file names stay in the folder and visible")
 }
 
+section("Running helper processes with a timeout")
+do {
+    // A process that ignores SIGTERM: run() must stop it and return instead of reading the
+    // exit status of a process Foundation still counts as running (that threw and ended Orbit).
+    var ok = true
+    let t0 = Date()
+    for _ in 0..<5 {
+        let r = ClaudeCLI.run("/bin/sh", ["-c", "trap '' TERM; sleep 30"], timeout: 0.3, env: nil)
+        if let r, r.status == 0 { ok = false }
+    }
+    check(ok && Date().timeIntervalSince(t0) < 20, "a process that ignores SIGTERM is stopped after the timeout without crashing")
+    // The crash seen in the field: the CLI handles SIGTERM and exits by itself; its pipes close
+    // at once and the exit status was read before Foundation had noticed the exit.
+    var graceful = true
+    for i in 0..<40 {
+        let delay = String(format: "%.3f", 0.15 + Double(i % 10) * 0.012)
+        let r = ClaudeCLI.run("/bin/sh", ["-c", "trap 'sleep \(delay); exit 7' TERM; sleep 30 & wait"], timeout: 0.05, env: nil)
+        if r == nil { graceful = false }
+    }
+    check(graceful, "a process that exits by itself after SIGTERM returns its status without crashing")
+    let quick = ClaudeCLI.run("/bin/sh", ["-c", "echo hi; exit 3"], timeout: 5, env: nil)
+    check(quick?.status == 3 && quick?.stdout == "hi\n", "a quick process returns its status and output")
+}
+
 print("\n\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
