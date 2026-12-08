@@ -10,6 +10,7 @@ import { ToolExecutor, type CallContext } from "./executor";
 import { tabRpc } from "./tabrpc";
 import { RoutingEngine } from "./routing";
 import { SessionSync } from "./sessions";
+import { CookieBudget } from "./cookiebudget";
 
 declare const browser: any;
 
@@ -446,7 +447,7 @@ async function handleCall(msg: any): Promise<any> {
         profileId: helper.profileId, profileKeyPresent: helper.profileKeyPresent,
         webNavigation: !!browser.webNavigation?.onBeforeNavigate, cookies: !!browser.cookies?.getAll,
         cookieStores: browser.cookies?.getAllCookieStores ? (await browser.cookies.getAllCookieStores().catch(() => [])).length : null,
-        alarms: !!browser.alarms, routing: routing.status(), panelPorts: ports.size,
+        alarms: !!browser.alarms, routing: routing.status(), cookieBudget: cookieBudget.lastTrim, panelPorts: ports.size,
         history: !!browser.history, historyAdd: !!browser.history?.addUrl, historySearch: !!browser.history?.search,
         topSites: !!browser.topSites, bookmarks: !!browser.bookmarks, readingList: !!(browser as any).readingList, sessions: !!browser.sessions,
       };
@@ -1102,6 +1103,10 @@ browser.webNavigation?.onCommitted?.addListener((d: any) => {
   const t = tabPanel.get(d.tabId) as any;
   if (t && panelTabs.has(d.tabId)) t.restoreFocus = !!t.focused;
 });
+
+// Keep per-chat cookie piles (chatgpt.com) from growing until requests fail.
+const cookieBudget = new CookieBudget();
+cookieBudget.start();
 
 // Connect eagerly on startup.
 helper.ensure().catch(() => {});

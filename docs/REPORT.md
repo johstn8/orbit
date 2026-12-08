@@ -147,6 +147,12 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.30: ChatGPT's per-chat cookies stay limited
+
+- Every profile's extension keeps at most the 50 newest `conv_key_…` and 50 newest `history_off_…` cookies of chatgpt.com (newest by expiry; session cookies count as newest). Checked 2 s after start and 10 s after ChatGPT sets a new one of these cookies. Login and all other cookies are never touched; nothing is logged.
+- `caps` reports the last trim (count and time).
+- Tests: TypeScript 69/69 (3 new), Swift 138/138.
+
 ## 1.1.29: Clearing ChatGPT's piled-up chat cookies
 
 - Cause of the broken chatgpt.com in Safari (HTTP 431): the Personal profile held 482 chatgpt.com cookies, 324 `conv_key_…` and 129 `history_off_…` (one per chat, set by ChatGPT itself, not by Orbit). Their combined Cookie header got too large.
