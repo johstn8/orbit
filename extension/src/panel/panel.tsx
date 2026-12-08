@@ -538,6 +538,18 @@ function Composer({ s }: { s: PanelState }) {
   const [fileError, setFileError] = useState("");
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  // ⌘U opens the file picker (as in the Claude and ChatGPT apps), wherever the sidebar has focus.
+  const canAttach = !s.running && files.length < MAX_FILES;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.key.toLowerCase() !== "u" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (canAttach) picker.current?.click();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [canAttach]);
   const addFiles = async (list: FileList | File[] | null) => {
     const incoming = Array.from(list || []);
     if (!incoming.length) return;
@@ -605,8 +617,8 @@ function Composer({ s }: { s: PanelState }) {
           }}
         />
         <div className="composer-bar">
-          <button className="pill attach" title="Attach files (images, PDFs, text)" disabled={s.running || files.length >= MAX_FILES} onClick={() => picker.current?.click()}>{I.clip}</button>
-          <input ref={picker} type="file" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.csv,.json,.tex,.py,.swift,.js,.ts"
+          <button className="pill attach" title="Attach files (images, PDFs, emails, text) — ⌘U" disabled={s.running || files.length >= MAX_FILES} onClick={() => picker.current?.click()}>{I.clip}</button>
+          <input ref={picker} type="file" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.csv,.json,.tex,.py,.swift,.js,.ts,.eml,message/rfc822"
             onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           <ApprovalPill s={s} />
           <div className="spacer" />

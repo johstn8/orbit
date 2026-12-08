@@ -22,19 +22,29 @@ struct Attachment {
         guard let list = raw as? [JSONObject], !list.isEmpty else { return [] }
         guard list.count <= maxFiles else { throw AgentError("too_many_files", "Attach at most \(maxFiles) files per message.") }
         var total = 0
-        return try list.map { o in
+        return try list.flatMap { o -> [Attachment] in
             let name = String(((o["name"] as? String) ?? "file").replacingOccurrences(of: "\n", with: " ").prefix(120))
             guard let b64 = o["data"] as? String, let data = Data(base64Encoded: b64) else { throw AgentError("bad_file", "“\(name)” could not be read.") }
             guard data.count <= maxFileBytes else { throw AgentError("file_too_large", "“\(name)” is larger than 20 MB.") }
             total += data.count
             guard total <= maxTotalBytes else { throw AgentError("files_too_large", "The attached files are larger than 30 MB together.") }
             let mime = ((o["type"] as? String) ?? "").lowercased()
-            if imageTypes.contains(mime) { return Attachment(name: name, mime: mime, kind: .image, data: data) }
-            if mime == "application/pdf" || data.starts(with: Data("%PDF".utf8)) { return Attachment(name: name, mime: "application/pdf", kind: .pdf, data: data) }
-            guard data.count <= maxTextBytes, String(data: data, encoding: .utf8) != nil else {
-                throw AgentError("unsupported_file", "“\(name)” can't be attached. Images, PDFs and text files (up to 1 MB) are supported.")
+            if imageTypes.contains(mime) { return [Attachment(name: name, mime: mime, kind: .image, data: data)] }
+            if mime == "application/pdf" || data.starts(with: Data("%PDF".utf8)) { return [Attachment(name: name, mime: "application/pdf", kind: .pdf, data: data)] }
+            if mime == "message/rfc822" || name.lowercased().hasSuffix(".eml") {
+                // An email: its text plus its own PDF and image attachments (already counted
+                // in the file's size above).
+                guard let mail = EmailReader.read(data) else { throw AgentError("bad_email", "“\(name)” is not a readable email.") }
+                return [Attachment(name: name, mime: "text/plain", kind: .text, data: Data(mail.text.utf8))]
+                    + mail.files.map { f in
+                        let n = String("\(name) › \(f.name)".replacingOccurrences(of: "\n", with: " ").prefix(160))
+                        return Attachment(name: n, mime: f.mime, kind: f.mime == "application/pdf" ? .pdf : .image, data: f.data)
+                    }
             }
-            return Attachment(name: name, mime: mime.isEmpty ? "text/plain" : mime, kind: .text, data: data)
+            guard data.count <= maxTextBytes, String(data: data, encoding: .utf8) != nil else {
+                throw AgentError("unsupported_file", "“\(name)” can't be attached. Images, PDFs, emails (.eml) and text files (up to 1 MB) are supported.")
+            }
+            return [Attachment(name: name, mime: mime.isEmpty ? "text/plain" : mime, kind: .text, data: data)]
         }
     }
 

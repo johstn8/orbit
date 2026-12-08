@@ -427,9 +427,12 @@ async function handleCall(msg: any): Promise<any> {
       await setPanelInTab(tab, p.open !== false);
       return { ok: true };
     }
-    case "debug_toggle":
-      await togglePanel(await activeTab());
+    case "debug_toggle": {
+      const t = await activeTab();
+      if (p.host) { try { if (!new URL(t.url).hostname.includes(String(p.host))) return { ok: false, reason: "active tab is another site" }; } catch { return { ok: false }; } }
+      await togglePanel(t);
       return { ok: true };
+    }
     case "debug_send": {
       const tab = await activeTab();
       await handlePanelMessage({ type: "send", text: String(p.text || ""), includeSelection: true }, { sender: { tab } });
@@ -456,6 +459,43 @@ async function handleCall(msg: any): Promise<any> {
         out.cookieSample = Array.isArray(list) ? list.map((c: any) => ({ name: c.name, httpOnly: c.httpOnly, secure: c.secure, hostOnly: c.hostOnly, session: c.session })) : list;
       }
       return out;
+    }
+    case "debug_layout": {
+      // Test driver: layout geometry of a tab whose host contains `host` (no page text).
+      const tabs = await browser.tabs.query({});
+      const hits = tabs.filter((t: any) => { try { return new URL(t.url).hostname.includes(String(p.host)); } catch { return false; } });
+      const tab = hits.find((t: any) => t.active) || hits[0];
+      if (!tab) return { found: false };
+      if (p.probe) return { tabs: hits.length, active: !!tab.active, probe: await debugProbe(tab.id) };
+      const res = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+        const vw = window.innerWidth, doc = document.documentElement;
+        const reserve = Number(doc.getAttribute("data-orbit-reserve") || 0);
+        const rawVw = (Object.getOwnPropertyDescriptor(Window.prototype, "innerWidth") as any)?.get?.call(window) ?? vw;
+        const edge = rawVw - reserve;
+        const desc = (el: Element) => {
+          const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+          return { tag: el.tagName.toLowerCase(), id: el.id ? "#" : "", cls: String((el as any).className?.baseVal ?? (el as any).className ?? "").slice(0, 80),
+            x: Math.round(r.left), w: Math.round(r.width), right: Math.round(r.right), pos: cs.position, disp: cs.display, width: cs.width, minW: cs.minWidth, maxW: cs.maxWidth,
+            flexWrap: cs.flexWrap, overflowX: cs.overflowX, gridCols: cs.gridTemplateColumns?.slice(0, 60), ml: cs.marginLeft, mr: cs.marginRight };
+        };
+        const over: any[] = [];
+        const all = document.body ? document.body.querySelectorAll("*") : [];
+        for (const el of Array.from(all)) {
+          if (el.closest("safari-agent-panel")) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width && r.right > edge + 2 && !(el.parentElement && el.parentElement.getBoundingClientRect().right > edge + 2)) over.push(desc(el));
+          if (over.length >= 15) break;
+        }
+        const chain: any[] = [];
+        let e: Element | null = over[0] ? null : null;
+        void e;
+        const path = (el: Element | null) => { const out: any[] = []; while (el && el !== doc) { out.push(desc(el)); el = el.parentElement; } return out; };
+        const first = document.body ? Array.from(document.body.querySelectorAll("*")).find((el) => !el.closest("safari-agent-panel") && el.getBoundingClientRect().right > edge + 2 && el.getBoundingClientRect().width > 0) : null;
+        chain.push(...path(first || null));
+        return { vw, rawVw, edge, reserve, htmlMr: getComputedStyle(doc).marginRight, scrollW: doc.scrollWidth, bodyW: document.body?.getBoundingClientRect().width,
+          sheets: document.styleSheets.length, over, chain: chain.slice(0, 14) };
+      } });
+      return res?.[0]?.result;
     }
     case "prune_cookies": {
       // Maintenance (driver only): remove this profile's cookies of one site whose names

@@ -384,6 +384,59 @@ do {
     check((try? Attachment.parse(Array(repeating: ["name": "a.png", "type": "image/png", "data": png], count: 6))) == nil, "at most 5 files")
     let cb = Attachment.claudeBlocks(a ?? [])
     check(cb.first?["type"] as? String == "image" && (cb.last?["text"] as? String)?.contains("<attached_file name=\"n.md\">") == true, "Claude content blocks")
+    // Emails (.eml): text, headers, charsets and the mail's own PDFs.
+    let pdfB64 = Data("%PDF-1.4 test".utf8).base64EncodedString()
+    let eml = """
+    From: =?UTF-8?Q?J=C3=BCrgen_M=C3=BCller?= <j@example.com>\r
+    To: me@example.com\r
+    Subject: =?ISO-8859-1?B?UmVjaG51bmcgZvxy?= =?UTF-8?Q?_M=C3=A4rz?=\r
+    Date: Mon, 1 Dec 2026 10:00:00 +0100\r
+    MIME-Version: 1.0\r
+    Content-Type: multipart/mixed; boundary="outer"\r
+    \r
+    preamble\r
+    --outer\r
+    Content-Type: multipart/alternative; boundary=inner\r
+    \r
+    --inner\r
+    Content-Type: text/plain; charset=iso-8859-1\r
+    Content-Transfer-Encoding: quoted-printable\r
+    \r
+    Gr=FC=DFe, Betrag: 42,00 =80 inkl. MwSt und eine sehr lange Zeile die umgebro=\r
+    chen wurde.\r
+    --inner\r
+    Content-Type: text/html; charset=utf-8\r
+    \r
+    <p>HTML version</p>\r
+    --inner--\r
+    --outer\r
+    Content-Type: application/pdf; name="beleg.pdf"\r
+    Content-Disposition: attachment; filename*=UTF-8''Beleg%20M%C3%A4rz.pdf\r
+    Content-Transfer-Encoding: base64\r
+    \r
+    \(pdfB64)\r
+    --outer\r
+    Content-Type: application/zip; name="archiv.zip"\r
+    Content-Disposition: attachment; filename="archiv.zip"\r
+    Content-Transfer-Encoding: base64\r
+    \r
+    UEsDBA==\r
+    --outer--\r
+    """
+    // The text part is ISO-8859-1 (as Windows-1252) bytes after QP decoding; the file itself is ASCII.
+    let latin = Data(eml.utf8)
+    let ea = try? Attachment.parse([["name": "Rechnung.eml", "type": "", "data": latin.base64EncodedString()]])
+    let etext = ea?.first.map { String(data: $0.data, encoding: .utf8) ?? "" } ?? ""
+    check(ea?.count == 2 && ea?[0].kind == .text && ea?[1].kind == .pdf, "an email becomes its text plus its PDF attachment")
+    check(etext.contains("From: Jürgen Müller <j@example.com>") && etext.contains("Subject: Rechnung für März"), "encoded email headers are decoded")
+    check(etext.contains("Grüße, Betrag: 42,00 € inkl.") && etext.contains("umgebrochen wurde."), "quoted-printable Latin-1 text is decoded")
+    check(!etext.contains("HTML version"), "the plain text part is preferred over HTML")
+    check(etext.contains("archiv.zip") && ea?[1].name == "Rechnung.eml › Beleg März.pdf" && String(data: ea?[1].data ?? Data(), encoding: .utf8) == "%PDF-1.4 test", "attachment names (RFC 2231) and PDF bytes")
+    let htmlOnly = "From: a@b.c\nSubject: Hi\nContent-Type: text/html; charset=utf-8\n\n<html><head><style>p{}</style></head><body><p>Hallo&nbsp;Welt &amp; mehr</p><br>Zeile&#8364;</body></html>"
+    let eh = try? Attachment.parse([["name": "x.eml", "type": "message/rfc822", "data": Data(htmlOnly.utf8).base64EncodedString()]])
+    let ht = eh?.first.map { String(data: $0.data, encoding: .utf8) ?? "" } ?? ""
+    check(ht.contains("Hallo Welt & mehr") && ht.contains("Zeile€") && !ht.contains("<p>") && !ht.contains("p{}"), "HTML-only emails become plain text")
+    check((try? Attachment.parse([["name": "not.eml", "type": "", "data": Data([0xFF, 0xFE, 0x00]).base64EncodedString()]])) == nil, "files that are not emails are refused")
     check((try? PDFTools.pages("1-3,5", count: 10)) == [0, 1, 2, 4], "page ranges")
     check((try? PDFTools.pages(nil, count: 3)) == [0, 1, 2], "all pages by default")
     check((try? PDFTools.pages("12", count: 10)) == nil, "pages outside the document are refused")

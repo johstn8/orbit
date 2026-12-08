@@ -147,6 +147,13 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.31: Content areas beside the sidebar, ⌘U, email attachments
+
+- Sidebar layout: content areas sized to end at the window's right edge (`calc(100vw - offset)`, e.g. Check24's expense page: an absolute flex row at x=280, 1347 px wide) now end beside the sidebar too (`max-width: calc(100vw - reserve - offset)`), restored when it closes. Before, only elements exactly 100vw wide were adjusted. Measured on the live page with the new driver-only `debug_layout` (geometry and class names, no page text); the fixed page could not be re-measured because the open tab still ran the previous extension instance and was not reloaded.
+- ⌘U in the sidebar opens the file picker.
+- `.eml` attachments (up to 20 MB): Orbit reads the email (From/To/Cc/Date/Subject, plain text or HTML as text, RFC 2047/2231 names, quoted-printable/base64, charsets; Latin-1 read as Windows-1252) and sends its text plus up to 5 of the mail's own PDFs and images; other attachments are listed by name. Nothing is fetched or stored.
+- Tests: TypeScript 70/70, Swift 145/145 (7 new for emails).
+
 ## 1.1.30: ChatGPT's per-chat cookies stay limited
 
 - Every profile's extension keeps at most the 50 newest `conv_key_…` and 50 newest `history_off_…` cookies of chatgpt.com (newest by expiry; session cookies count as newest). Checked 2 s after start and 10 s after ChatGPT sets a new one of these cookies. Login and all other cookies are never touched; nothing is logged.

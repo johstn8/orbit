@@ -7,9 +7,11 @@ export const MAX_FILES = 5, MAX_FILE = 20 * 1024 * 1024, MAX_TOTAL = 30 * 1024 *
 export function classifyFile(name: string, type: string, size: number): { type: string } | { error: string } {
   if (IMAGE_TYPES.has(type)) return size <= MAX_FILE ? { type } : { error: `“${name}” is larger than 20 MB.` };
   if (type === "application/pdf" || /\.pdf$/i.test(name)) return size <= MAX_FILE ? { type: "application/pdf" } : { error: `“${name}” is larger than 20 MB.` };
+  // Emails: Orbit reads the text and the mail's own PDFs and images.
+  if (type === "message/rfc822" || /\.eml$/i.test(name)) return size <= MAX_FILE ? { type: "message/rfc822" } : { error: `“${name}” is larger than 20 MB.` };
   if (type.startsWith("text/") || type === "application/json" || TEXT_EXT.test(name)) {
     return size <= MAX_TEXT ? { type: type || "text/plain" } : { error: `“${name}” is larger than 1 MB (text files).` };
   }
-  return { error: `“${name}” can't be attached. Images, PDFs and text files work.` };
+  return { error: `“${name}” can't be attached. Images, PDFs, emails (.eml) and text files work.` };
 }
 

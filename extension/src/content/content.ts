@@ -147,11 +147,14 @@ function main() {
         }
         adjusted.set(el, saved);
       } else {
-        // In flow (or absolute) but sized to the viewport (100vw) instead of the page.
+        // In flow (or absolute) but sized to the viewport instead of the page: 100vw, or
+        // calc(100vw - <offset>) so it ends exactly at the window's right edge (e.g. an
+        // app's content area beside its own navigation). It then ends beside the sidebar.
         const rect = el.getBoundingClientRect();
-        if (Math.abs(rect.width - vw) <= 4 && rect.right > edge + 2) {
+        if (Math.abs(rect.right - vw) <= 4 && rect.right > edge + 2 && rect.left < edge - 40) {
+          const left = Math.max(0, Math.round(rect.left));
           const saved: Saved = {};
-          writes.push(() => setImp(el, "max-width", "calc(100vw - var(--orbit-reserve))", saved));
+          writes.push(() => setImp(el, "max-width", left ? `calc(100vw - var(--orbit-reserve) - ${left}px)` : "calc(100vw - var(--orbit-reserve))", saved));
           adjusted.set(el, saved);
         }
       }
