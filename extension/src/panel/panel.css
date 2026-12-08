@@ -134,7 +134,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid color-mix(in s
 .messages::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
 .msg { margin: 0 0 18px; animation: rise .28s var(--ease); }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.msg.user { display: flex; justify-content: flex-end; }
+.msg.user { display: flex; flex-direction: column; align-items: flex-end; }
 .bubble {
   background: var(--bubble); color: var(--fg); padding: 8px 14px; border-radius: var(--bubble-radius);
   max-width: 85%; white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.5;
@@ -403,15 +403,25 @@ textarea::placeholder { color: var(--fg-3); }
 
 /* ---------- attachments ---------- */
 .composer-box.drop { box-shadow: var(--shadow-composer), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
-.att-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px -2px; }
-.att-list.sent { justify-content: flex-end; margin: 0 0 6px; }
+.att-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.att-list.sent { justify-content: flex-end; max-width: 85%; margin: 0 0 6px; }
 .att {
-  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; padding: 4px 6px 4px 8px;
-  border-radius: 10px; background: var(--hover); color: var(--fg-2); font-size: 12px;
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 220px; padding: 5px 8px 5px 5px;
+  border-radius: 12px; background: var(--bg, transparent); border: 1px solid var(--line); color: var(--fg);
 }
-.att svg { flex: none; width: 15px; height: 15px; }
-.att-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
-.att-x { border: 0; background: transparent; color: var(--fg-3); display: grid; place-items: center; padding: 0; width: 16px; height: 16px; border-radius: 8px; }
+.att-list.sent .att { background: var(--bubble); border-color: transparent; }
+.att-icon {
+  flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
+}
+.att.kind-pdf .att-icon { background: rgba(229, 72, 77, .16); color: #e5484d; }
+.att.kind-email .att-icon { background: rgba(48, 120, 230, .16); color: #3b82f6; }
+.att.kind-image .att-icon { background: rgba(48, 164, 108, .16); color: #30a46c; }
+.att-icon svg { width: 16px; height: 16px; }
+.att-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.att-name { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att-kind { font-size: 11px; color: var(--fg-3); }
+.att-x { flex: none; border: 0; background: transparent; color: var(--fg-3); display: grid; place-items: center; padding: 0; width: 18px; height: 18px; border-radius: 9px; margin-left: 2px; }
 .att-x:hover { background: var(--hover); color: var(--fg); }
 .att-x svg { width: 12px; height: 12px; }
 .att-error { font-size: 11.5px; color: var(--warn); margin: 0 0 4px; }

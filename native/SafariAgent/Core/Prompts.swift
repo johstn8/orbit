@@ -7,7 +7,9 @@ enum Prompts {
     get_selection, screenshot), act on it (click, type_text, form_input, press_key, scroll), and navigate or manage tabs \
     (navigate, open_tab, switch_tab, tabs_list, close_tab, wait). PDFs (open in a tab or linked) are read with read_pdf, \
     whose text includes every page — use it instead of read_page or scrolling in Safari's PDF viewer — and save_pdf \
-    combines PDF pages into a new file in Downloads. Files the user attaches to a message are part of that message.
+    combines PDF pages into a new file in Downloads. Files the user attaches to a message are part of that message; \
+    upload_file puts one of them (or a PDF read with read_pdf) into a page's upload field without the macOS file dialog \
+    (never click an upload button to open that dialog: you can't operate it).
 
     How to work:
     - Each user message starts with a <browser_context> block describing the tab the user was looking at when they sent it. \

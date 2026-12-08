@@ -408,6 +408,7 @@ final class Hub {
             if let r = runs[id] { cancel(r) }
             providers.forEach { $0.forget(conversationId: id) }
             store.delete(id)
+            FileShelf.shared.forget(id)
             taint[id] = nil
             reply(.success(["ok": true]))
             sendConversations()
@@ -416,6 +417,27 @@ final class Hub {
         case "pdf.load", "pdf.text", "pdf.images", "pdf.save":
             guard c.role == "extension" || c.role == "driver" else { return reply(.failure(AgentError("forbidden", "Not allowed."))) }
             handlePDF(method, p, profile: profile, reply: reply)
+        case "files.get":
+            // A file for the agent's upload_file tool: one the user attached in this chat, or
+            // a PDF it read. Only for a running task of that chat (the extension asks the user
+            // before the file reaches the page).
+            guard c.role == "extension" || c.role == "driver" else { return reply(.failure(AgentError("forbidden", "Not allowed."))) }
+            guard let conv = p["conversationId"] as? String, c.role == "driver" || runs[conv] != nil else { return reply(.failure(AgentError("not_running", "No task is running."))) }
+            if let url = p["url"] as? String, !url.isEmpty {
+                guard let data = PDFTools.shared.data(url) else { return reply(.failure(AgentError("pdf_missing", "This PDF is not loaded. Read it with read_pdf first."))) }
+                let name = PDFTools.safeName(URL(string: url)?.lastPathComponent.removingPercentEncoding ?? "Document.pdf")
+                return reply(.success(["name": name, "type": "application/pdf", "size": data.count, "data": data.base64EncodedString()]))
+            }
+            let wanted = p["name"] as? String ?? ""
+            guard let f = FileShelf.shared.file(conv, named: wanted) else {
+                let have = FileShelf.shared.names(conv)
+                return reply(.failure(AgentError("file_missing", have.isEmpty
+                    ? "No files are attached in this chat (attachments are kept only while Orbit runs). Ask the user to attach the file in the sidebar."
+                    : "No attached file is called “\(wanted)”. Attached: \(have.joined(separator: ", ")).")))
+            }
+            let name = (f.name.components(separatedBy: " › ").last ?? f.name)
+            let bytes = f.original ?? f.data
+            reply(.success(["name": name, "type": f.original != nil ? "message/rfc822" : f.mime, "size": bytes.count, "data": bytes.base64EncodedString()]))
         case "usage.get":
             reply(.success(UsageStore.shared.json()))
         case "chat.cancel":
@@ -669,6 +691,7 @@ final class Hub {
         conv.messages.append(UIMessage(id: userId, role: "user", blocks: [Block(type: "text", text: text)] + attachments.map { Block(type: "attachment", name: $0.name, detail: $0.mime) }, createdAt: Date().timeIntervalSince1970 * 1000))
         conv.updatedAt = Date().timeIntervalSince1970 * 1000
         store.update(conv)
+        FileShelf.shared.add(conv.id, attachments)
         reply(.success(["conversationId": conv.id, "title": conv.title]))
         sendConversations()
 
@@ -987,6 +1010,7 @@ enum ToolSummary {
         case "screenshot": return "Taking screenshot"
         case "read_pdf": return a["pages_as_images"] as? Bool == true ? "Viewing PDF pages" : "Reading PDF"
         case "save_pdf": return "Saving “\(PDFTools.safeName(s("filename")))”"
+        case "upload_file": return "Uploading “\(s("file").isEmpty ? (URL(string: s("url"))?.lastPathComponent ?? "file") : s("file"))”"
         case "wait": return "Waiting"
         default: return NativeTools.describe(name, a) ?? name
         }

@@ -788,3 +788,57 @@ export function scrollPage(direction: string | undefined, amount: number | undef
   const max = target ? target.scrollHeight - h : document.documentElement.scrollHeight - window.innerHeight;
   return `Scrolled ${direction ?? "down"}. Position: ${Math.round(sy)} of ${Math.max(0, Math.round(max))}px.`;
 }
+
+// ---------------- file upload ----------------
+
+/** The file input that belongs to an element: itself, its label's control, one inside it
+ *  (also in its open shadow root), or the nearest one in its surroundings. */
+export function fileInputFor(el: Element | null): HTMLInputElement | null {
+  const isFile = (n: any): n is HTMLInputElement => n instanceof HTMLInputElement && n.type === "file" && !n.disabled;
+  const inside = (root: Element | ShadowRoot | Document): HTMLInputElement | null => {
+    const list = Array.from(root.querySelectorAll("input[type=file]")).filter(isFile);
+    if (list.length) return list[0];
+    for (const host of Array.from(root.querySelectorAll("*"))) {
+      const sr = (host as Element).shadowRoot;
+      if (sr) { const f = inside(sr); if (f) return f; }
+    }
+    return null;
+  };
+  if (!el) {
+    const all = Array.from(document.querySelectorAll("input[type=file]")).filter(isFile);
+    return all.length === 1 ? all[0] : null;
+  }
+  if (isFile(el)) return el;
+  if (el instanceof HTMLLabelElement && isFile(el.control)) return el.control;
+  const own = inside(el) || (el.shadowRoot ? inside(el.shadowRoot) : null);
+  if (own) return own;
+  // Upload buttons usually sit next to a hidden input: look outward a few levels and
+  // take the first input whose container is the smallest one around the element.
+  let up: Element | null = el.parentElement;
+  for (let i = 0; up && i < 5; i++, up = up.parentElement) {
+    const list = Array.from(up.querySelectorAll("input[type=file]")).filter(isFile);
+    if (list.length === 1) return list[0];
+    if (list.length > 1) return null; // ambiguous: let the caller pick a more precise ref
+  }
+  return null;
+}
+
+/** Puts `file` into the page's upload control the way a user's file choice would. */
+export function attachFile(el: Element | null, file: File): string {
+  const input = fileInputFor(el);
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  if (input) {
+    if (input.files && input.multiple) for (const f of Array.from(input.files)) if (f.name !== file.name) dt.items.add(f);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    const accept = input.accept ? ` (the field accepts ${quote(input.accept)})` : "";
+    return `Added ${quote(file.name)} to the upload field${accept}. Check the page: uploads may take a moment and may fill in fields.`;
+  }
+  if (!el) throw new ToolError("No upload field found. Give the ref of the upload button, drop area or file input (from read_page or find).");
+  // Drop areas without a file input (drag & drop only).
+  const opts = { bubbles: true, cancelable: true, composed: true, dataTransfer: dt } as any;
+  for (const type of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(type, opts));
+  return `Dropped ${quote(file.name)} onto ${quote(describeElement(el).name || el.tagName.toLowerCase())} (it has no file input). Check the page to see whether the upload started.`;
+}

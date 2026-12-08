@@ -10,6 +10,8 @@ struct Attachment {
     let mime: String
     let kind: Kind
     let data: Data
+    /// The file as the user attached it, when `data` is a converted form (an email's text).
+    var original: Data? = nil
 
     static let maxFiles = 5
     static let maxFileBytes = 20 * 1024 * 1024
@@ -35,7 +37,7 @@ struct Attachment {
                 // An email: its text plus its own PDF and image attachments (already counted
                 // in the file's size above).
                 guard let mail = EmailReader.read(data) else { throw AgentError("bad_email", "“\(name)” is not a readable email.") }
-                return [Attachment(name: name, mime: "text/plain", kind: .text, data: Data(mail.text.utf8))]
+                return [Attachment(name: name, mime: "text/plain", kind: .text, data: Data(mail.text.utf8), original: data)]
                     + mail.files.map { f in
                         let n = String("\(name) › \(f.name)".replacingOccurrences(of: "\n", with: " ").prefix(160))
                         return Attachment(name: n, mime: f.mime, kind: f.mime == "application/pdf" ? .pdf : .image, data: f.data)
@@ -73,6 +75,46 @@ struct Attachment {
     }
 }
 
+/// Files the user attached in a chat, kept in memory (never on disk) so the agent's
+/// upload_file tool can put them into a web page's upload field. Cleared when Orbit quits;
+/// bounded to recent chats.
+final class FileShelf {
+    static let shared = FileShelf()
+    private let lock = NSLock()
+    private var shelves: [(conversationId: String, files: [Attachment])] = []
+    static let maxChats = 10, maxBytesPerChat = 60 * 1024 * 1024
+
+    func add(_ conversationId: String, _ files: [Attachment]) {
+        guard !files.isEmpty else { return }
+        lock.lock(); defer { lock.unlock() }
+        var list = shelves.first { $0.conversationId == conversationId }?.files ?? []
+        shelves.removeAll { $0.conversationId == conversationId }
+        list.removeAll { old in files.contains { $0.name == old.name } }
+        list += files
+        while list.count > 1, list.reduce(0, { $0 + $1.data.count }) > Self.maxBytesPerChat { list.removeFirst() }
+        shelves.append((conversationId, list))
+        if shelves.count > Self.maxChats { shelves.removeFirst(shelves.count - Self.maxChats) }
+    }
+
+    func forget(_ conversationId: String) { lock.lock(); shelves.removeAll { $0.conversationId == conversationId }; lock.unlock() }
+
+    func names(_ conversationId: String) -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return shelves.first { $0.conversationId == conversationId }?.files.map(\.name) ?? []
+    }
+
+    /// Exact name, then case-insensitive, then the part after "›" (a file inside an email).
+    func file(_ conversationId: String, named raw: String) -> Attachment? {
+        lock.lock(); defer { lock.unlock() }
+        guard let files = shelves.first(where: { $0.conversationId == conversationId })?.files else { return nil }
+        let name = raw.trimmingCharacters(in: .whitespaces)
+        let inner = { (n: String) in n.components(separatedBy: " › ").last ?? n }
+        return files.last { $0.name == name }
+            ?? files.last { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            ?? files.last { inner($0.name).caseInsensitiveCompare(inner(name)) == .orderedSame }
+    }
+}
+
 /// PDFs the agent reads from Safari (the PDF viewer has no readable page text) and
 /// combines into new files. The extension downloads a PDF with the profile's own
 /// session and hands the bytes over; Orbit extracts text or renders pages with PDFKit.
@@ -93,6 +135,8 @@ final class PDFTools {
         lock.unlock()
         return doc.pageCount
     }
+
+    func data(_ url: String) -> Data? { lock.lock(); defer { lock.unlock() }; return docs.last { $0.url == url }?.data }
 
     func has(_ url: String) -> Bool { lock.lock(); defer { lock.unlock() }; return docs.contains { $0.url == url } }
 

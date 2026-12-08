@@ -147,6 +147,12 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.32: Agent can upload files; nicer attachment cards
+
+- New browser tool `upload_file`: puts a file the user attached in the chat (also a PDF/image inside an attached email, or the email itself) or a PDF read with `read_pdf` into the page's upload field (`<input type=file>`, also a hidden one beside an upload button, via DataTransfer + input/change events) or drops it onto a drop area — no macOS file dialog. The extension always asks the user first, in every approval mode (summary names the file, its size and the site). Orbit keeps a chat's attachments in memory only (10 chats, 60 MB each; dropped when the chat is deleted or Orbit quits) and hands them out only to the extension or driver, only while that chat runs a task.
+- Attachment cards: stacked above the message bubble (before: beside it), with a coloured type tile (PDF, Email, Image, other) and the kind under the name; same cards in the composer.
+- Tests: TypeScript 75/75 (5 new for finding upload fields and setting files), Swift 148/148 (3 new for the file shelf). Not tested on a live site (an upload sends the user's file to a real website).
+
 ## 1.1.31: Content areas beside the sidebar, ⌘U, email attachments
 
 - Sidebar layout: content areas sized to end at the window's right edge (`calc(100vw - offset)`, e.g. Check24's expense page: an absolute flex row at x=280, 1347 px wide) now end beside the sidebar too (`max-width: calc(100vw - reserve - offset)`), restored when it closes. Before, only elements exactly 100vw wide were adjusted. Measured on the live page with the new driver-only `debug_layout` (geometry and class names, no page text); the fixed page could not be re-measured because the open tab still ran the previous extension instance and was not reloaded.

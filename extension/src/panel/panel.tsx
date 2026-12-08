@@ -256,7 +256,7 @@ function UserMessageView({ m }: { m: UIMessage }) {
   return (
     <div className="msg user">
       {files.length > 0 && (
-        <div className="att-list sent">{files.map((f, i) => <span className="att" key={i} title={f.name}>{I.doc}<span className="att-name">{f.name}</span></span>)}</div>
+        <div className="att-list sent">{files.map((f, i) => <FileCard key={i} name={f.name} type={f.detail} />)}</div>
       )}
       <div className="bubble">{t}</div>
     </div>
@@ -264,6 +264,26 @@ function UserMessageView({ m }: { m: UIMessage }) {
 }
 
 // ---------- attachments ----------
+
+/** "PDF", "Email", … from a file's type and name (for the label under its name). */
+export function fileKind(name: string, type = ""): string {
+  const ext = (name.match(/\.([a-z0-9]{1,8})$/i)?.[1] || "").toLowerCase();
+  if (type === "application/pdf" || ext === "pdf") return "PDF";
+  if (type === "message/rfc822" || ext === "eml") return "Email";
+  if (type.startsWith("image/") || ["png", "jpg", "jpeg", "gif", "webp"].includes(ext)) return "Image";
+  return ext ? ext.toUpperCase() : "Text";
+}
+
+function FileCard({ name, type, onRemove }: { name: string; type?: string; onRemove?: () => void }) {
+  const kind = fileKind(name, type);
+  return (
+    <span className={`att kind-${kind.toLowerCase()}`} title={name}>
+      <span className="att-icon">{I.doc}</span>
+      <span className="att-text"><span className="att-name">{name}</span><span className="att-kind">{kind}</span></span>
+      {onRemove && <button className="att-x" title="Remove" onClick={onRemove}>{I.xmark}</button>}
+    </span>
+  );
+}
 
 function readFile(f: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -585,12 +605,7 @@ function Composer({ s }: { s: PanelState }) {
         onDrop={(e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); } }}>
         {files.length > 0 && (
           <div className="att-list">
-            {files.map((f, i) => (
-              <span className="att" key={i} title={f.name}>
-                {I.doc}<span className="att-name">{f.name}</span>
-                <button className="att-x" title="Remove" onClick={() => setFiles(files.filter((_, j) => j !== i))}>{I.xmark}</button>
-              </span>
-            ))}
+            {files.map((f, i) => <FileCard key={i} name={f.name} type={f.type} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />)}
           </div>
         )}
         {fileError && <div className="att-error">{fileError}</div>}

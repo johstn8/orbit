@@ -237,6 +237,21 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "upload_file",
+    description:
+      "Upload a file to the page without the macOS file dialog: puts the file into the page's upload field (an <input type=file>, also a hidden one next to an \"Upload\" button) or drops it onto a drop area. The file is one the user attached in this chat (by its name as shown, e.g. \"Beleg.pdf\" or \"Mail.eml › Rechnung.pdf\" for a PDF inside an attached email) or a PDF read earlier with read_pdf (url). Give the ref of the upload button, drop area or file input; do NOT click the upload button first (that opens the macOS dialog). The user is always asked before the file is uploaded.",
+    input_schema: {
+      type: "object",
+      properties: {
+        tabId,
+        ref: { type: "string", description: "Element reference of the file input, upload button or drop area (from read_page or find). Optional when the page has exactly one file input." },
+        file: { type: "string", description: "Name of a file the user attached in this chat." },
+        url: { type: "string", description: "Instead of file: the URL of a PDF loaded with read_pdf." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "wait",
     description: "Wait for a number of seconds (max 10) for the page to update, then return the current URL and title.",
     input_schema: {

@@ -466,6 +466,22 @@ export class ToolExecutor {
         const r = await this.host.request("pdf.save", { conversationId, sources, filename: String(args.filename || "Document.pdf") }, 6 * 60 * 1000);
         return { result: text(`Saved ${r?.pages} pages to ${r?.path}.`), summary: `Saved ${r?.path}` };
       }
+      case "upload_file": {
+        const tab = await this.resolveTab(conversationId, args.tabId);
+        if (!args.file && !args.url) throw new ToolFailure("Give file (the name of a file the user attached) or url (a PDF read with read_pdf).");
+        const target = await this.sendToTab(tab, { kind: "upload_target", ref: args.ref });
+        if (!target.ok) throw new ToolFailure(target.error);
+        const f = await this.host.request("files.get", { conversationId, name: args.file ? String(args.file) : undefined, url: args.url ? String(args.url) : undefined }, 30000);
+        if (!f?.data) throw new ToolFailure("That file is not available.");
+        const size = f.size >= 1024 * 1024 ? `${(f.size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(f.size / 1024))} KB`;
+        // Sends a local file to the website: asked every time, in every approval mode.
+        await this.approve(conversationId, "upload_file", `Upload “${f.name}” (${size}) to ${hostOf(tab.url)}`,
+          { reason: `The file goes to ${hostOf(tab.url)} via “${String(target.name).slice(0, 60)}”${target.accept ? ` (accepts ${String(target.accept).slice(0, 40)})` : ""}.` }, hostOf(tab.url));
+        const r = await this.sendToTab(tab, { kind: "tool", name: "upload_file", args: { ref: args.ref, name: f.name, type: f.type, data: f.data } }, 60000);
+        if (!r.ok) throw new ToolFailure(r.error);
+        const after = await this.settle(tab.id, tab.url);
+        return { result: text(`${r.text} ${after}`), summary: `Uploaded “${f.name}” to ${hostOf(tab.url)}` };
+      }
       case "wait": {
         const s = Math.max(0, Math.min(10, Number(args.seconds) || 1));
         await sleep(s * 1000);

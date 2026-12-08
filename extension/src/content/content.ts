@@ -5,7 +5,7 @@
 // page-supplied code.
 import {
   ToolError, buildTree, findElements, pageText, getSelectionText, resolveRef, describeElement, clickElement, clickAt,
-  typeInto, setFormValue, pressKey, keySubmitsForm, scrollPage, PANEL_HOST_TAG, INDICATOR_ID, refFor, controlFor,
+  typeInto, setFormValue, pressKey, keySubmitsForm, scrollPage, PANEL_HOST_TAG, INDICATOR_ID, refFor, controlFor, attachFile, fileInputFor,
 } from "./dom-tools";
 import { routeTarget } from "../shared/routing";
 import { createMediaShifter } from "./media";
@@ -583,6 +583,13 @@ function main() {
         return setFormValue(controlFor(resolveRef(args.ref)), args.value);
       case "press_key":
         return pressKey(args.ref ? resolveRef(args.ref) : null, String(args.key || ""));
+      case "upload_file": {
+        const bin = atob(String(args.data || ""));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const file = new File([bytes], String(args.name || "file"), { type: String(args.type || "application/octet-stream"), lastModified: Date.now() });
+        return attachFile(args.ref ? resolveRef(args.ref) : null, file);
+      }
       case "scroll":
         return scrollPage(args.direction, args.amount, args.ref ? resolveRef(args.ref) : null);
       default:
@@ -633,6 +640,14 @@ function main() {
             const el = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
             return { ok: true, info: el ? describeElement(el) : null, ...pageInfo() };
           }
+        }
+        case "upload_target": {
+          // Where upload_file would put a file (for the approval text), without changing anything.
+          const el = msg.ref ? resolveRef(msg.ref) : null;
+          const input = fileInputFor(el);
+          if (!input && !el) return { ok: false, error: "No upload field found on this page. Give the ref of the upload button, drop area or file input (from read_page or find)." };
+          const info = describeElement(el || input!);
+          return { ok: true, name: info.name || (el || input!).tagName.toLowerCase(), hasInput: !!input, accept: input?.accept || "", ...pageInfo() };
         }
         case "key_submits": {
           const el = msg.ref ? controlFor(resolveRef(msg.ref)) : document.activeElement;

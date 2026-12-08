@@ -437,6 +437,12 @@ do {
     let ht = eh?.first.map { String(data: $0.data, encoding: .utf8) ?? "" } ?? ""
     check(ht.contains("Hallo Welt & mehr") && ht.contains("Zeile€") && !ht.contains("<p>") && !ht.contains("p{}"), "HTML-only emails become plain text")
     check((try? Attachment.parse([["name": "not.eml", "type": "", "data": Data([0xFF, 0xFE, 0x00]).base64EncodedString()]])) == nil, "files that are not emails are refused")
+    // Files kept for upload_file: by name, by the name inside an email, original email bytes.
+    FileShelf.shared.add("c-test", ea ?? [])
+    check(FileShelf.shared.file("c-test", named: "Beleg März.pdf")?.kind == .pdf && FileShelf.shared.file("c-test", named: "rechnung.eml")?.original == latin, "attached files are found for upload (also inside emails)")
+    check(FileShelf.shared.file("c-test", named: "nope.pdf") == nil && FileShelf.shared.file("other", named: "Beleg März.pdf") == nil, "only this chat's files")
+    FileShelf.shared.forget("c-test")
+    check(FileShelf.shared.names("c-test").isEmpty, "a deleted chat's files are dropped")
     check((try? PDFTools.pages("1-3,5", count: 10)) == [0, 1, 2, 4], "page ranges")
     check((try? PDFTools.pages(nil, count: 3)) == [0, 1, 2], "all pages by default")
     check((try? PDFTools.pages("12", count: 10)) == nil, "pages outside the document are refused")
