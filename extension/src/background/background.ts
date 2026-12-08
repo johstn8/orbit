@@ -456,6 +456,25 @@ async function handleCall(msg: any): Promise<any> {
       }
       return out;
     }
+    case "prune_cookies": {
+      // Maintenance (driver only): remove this profile's cookies of one site whose names
+      // start with the given prefixes. Login cookies are never touched; only counts return.
+      const domain = String(p.domain || "").toLowerCase();
+      const prefixes: string[] = (Array.isArray(p.prefixes) ? p.prefixes : []).map(String).filter((s: string) => s.length >= 4);
+      if (!domain || !prefixes.length || !browser.cookies?.getAll) throw new Error("domain and prefixes required");
+      const protectedName = (n: string) => /session-token|auth|csrf|sid|login/i.test(n);
+      const list = await browser.cookies.getAll({ domain });
+      let removed = 0, failed = 0, kept = 0;
+      for (const c of list || []) {
+        const name = String(c.name);
+        if (protectedName(name) || !prefixes.some((pre) => name.startsWith(pre))) { kept++; continue; }
+        const host = String(c.domain).replace(/^\./, "");
+        const ok = await browser.cookies.remove({ url: `${c.secure ? "https" : "http"}://${host}${c.path || "/"}`, name, ...(c.storeId ? { storeId: c.storeId } : {}) }).then(() => true).catch(() => false);
+        if (ok) removed++; else failed++;
+      }
+      const after = await browser.cookies.getAll({ domain }).catch(() => []);
+      return { before: (list || []).length, removed, failed, kept, after: (after || []).length };
+    }
     case "raw_capture": {
       // Test: the visible tab including the sidebar (the agent's screenshots crop it out).
       const tab = await browser.tabs.get(Number(p.tabId));
