@@ -86,8 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 if p.hotkeyEnabled { HotKey.shared.register(keyCode: p.hotkeyKeyCode, modifiers: p.hotkeyModifiers) } else { HotKey.shared.unregister() }
             }
             .store(in: &cancellables)
-        // Launched by the user (not in the background by Safari): show settings.
-        if !CommandLine.arguments.contains("--background") && !launchedForURL {
+        // Launched by the user (not in the background by Safari, not at login): show settings.
+        if !CommandLine.arguments.contains("--background") && !launchedForURL && !launchedAsLoginItem {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if !self.launchedForURL { self.openSettings(section: nil) } }
         }
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.model.refresh() }
@@ -137,9 +137,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if Hub.shared.port != 0 { Hub.shared.stop() }
     }
 
+    /// macOS also sends "reopen" when another process launches Orbit while it runs (Safari's
+    /// extension starts Orbit in the background when it can't reach it). Those launches don't
+    /// activate Orbit; a click in the Dock, Finder, Spotlight or Launchpad does. Only those
+    /// show the settings window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openSettings(section: nil)
-        return true
+        // The activation can arrive just after the reopen: decide a moment later.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self else { return }
+            guard NSApp.isActive || Date().timeIntervalSince(self.becameActiveAt) < 2 else {
+                Log.helper.info("ignored a reopen without activation (background launch)")
+                return
+            }
+            self.openSettings(section: nil)
+        }
+        return false
+    }
+
+    /// Started by macOS at login ("Open at login"), not by the user.
+    private var launchedAsLoginItem: Bool {
+        guard let e = launchEvent, e.eventID == kAEOpenApplication else { return false }
+        return e.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+    private var launchEvent: NSAppleEventDescriptor?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        launchEvent = NSAppleEventManager.shared().currentAppleEvent
     }
 
     // MARK: main menu

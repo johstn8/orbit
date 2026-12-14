@@ -58,6 +58,15 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         !NSRunningApplication.runningApplications(withBundleIdentifier: appBundleId).isEmpty
     }
 
+    /// Whether the Orbit that wrote the connection file still runs. The process list above
+    /// is not always complete inside the extension's sandbox; launching an Orbit that already
+    /// runs makes macOS send it a "reopen", which shows its settings window.
+    private static func writerAlive(_ info: [String: Any]) -> Bool {
+        guard let pid = info["pid"] as? Int, pid > 0 else { return false }
+        if kill(pid_t(pid), 0) == 0 { return true }
+        return errno == EPERM // exists, but the sandbox may not signal it
+    }
+
     /// The extension stops waiting for this answer after 8 s; answer before that, so it shows
     /// the real reason instead of "could not reach the Orbit app extension".
     private static let answerWithin: TimeInterval = 7
@@ -82,8 +91,18 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     }
 
     static func connectionInfo() -> [String: Any] {
-        if helperRunning(), let info = readInfo() {
+        if let info = readInfo(), helperRunning() || writerAlive(info) {
             return ["port": info["port"]!, "token": info["token"]!]
+        }
+        // Orbit may run without a readable connection file yet (it is just starting): don't
+        // launch it a second time.
+        if helperRunning() {
+            let until = Date().addingTimeInterval(answerWithin)
+            while Date() < until {
+                usleep(150_000)
+                if let info = readInfo(), writerAlive(info) { return ["port": info["port"]!, "token": info["token"]!] }
+            }
+            return ["error": "Orbit is running but not ready yet. Safari connects again on its own."]
         }
         // The user quit Orbit: don't start it again behind their back.
         if FileManager.default.fileExists(atPath: quitMarker.path) {

@@ -147,6 +147,13 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.33: Settings window no longer opens on its own
+
+- Cause (system log): Safari's extension launched Orbit while it was already running (e.g. 12 Dec 17:35 and 18:44, Orbit running since 8 Dec). Its process check is not always complete inside the sandbox. macOS then sends the running Orbit a "reopen", and Orbit answered every reopen with the settings window.
+- Extension: before launching, it also checks whether the Orbit that wrote the connection file still runs (its pid), and never launches a second time while Orbit is running but not ready yet.
+- Orbit: a reopen only shows the settings window when Orbit was activated (Dock, Finder, Spotlight, Launchpad); background launches are ignored and logged. Launches at login ("Open at login") no longer show the settings window.
+- Tests: `open -g -a Orbit` (background relaunch) → no window, log "ignored a reopen without activation"; `open -a Orbit` → settings window shown. Swift 148/148.
+
 ## 1.1.32: Agent can upload files; nicer attachment cards
 
 - New browser tool `upload_file`: puts a file the user attached in the chat (also a PDF/image inside an attached email, or the email itself) or a PDF read with `read_pdf` into the page's upload field (`<input type=file>`, also a hidden one beside an upload button, via DataTransfer + input/change events) or drops it onto a drop area — no macOS file dialog. The extension always asks the user first, in every approval mode (summary names the file, its size and the site). Orbit keeps a chat's attachments in memory only (10 chats, 60 MB each; dropped when the chat is deleted or Orbit quits) and hands them out only to the extension or driver, only while that chat runs a task.
