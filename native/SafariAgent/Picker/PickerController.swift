@@ -11,6 +11,7 @@ final class PickerModel: ObservableObject {
     @Published var caption: String?               // host of the link being opened
     @Published var highlighted: Int?              // keyboard / hover highlight
     @Published var visible = false                // drives the spring in/out
+    @Published var onScreen = true                // false once the kept panel is hidden: stops endless animations
     var onPick: (String) -> Void = { _ in }
     var onDismiss: () -> Void = {}
 }
@@ -88,6 +89,7 @@ final class PickerController: NSObject, NSWindowDelegate {
         model.caption = url?.host
         model.highlighted = nil
         model.visible = false
+        model.onScreen = true
         // Convert the pointer to top-left view coordinates.
         model.anchor = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
         if aboveDock { model.anchor.y = frame.maxY - screen.visibleFrame.minY - 70 }
@@ -177,6 +179,7 @@ final class PickerController: NSObject, NSWindowDelegate {
             // A newer opening reuses the same panel: leave it on screen.
             guard let self, self.generation == gen else { return }
             p?.orderOut(nil)
+            self.model.onScreen = false
             if self.panel === p { self.panel = nil }
         }
         if animated {

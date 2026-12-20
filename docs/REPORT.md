@@ -147,6 +147,13 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.35: Picker animation stops when hidden
+
+- With the Floating Pearls design, the pearls' endless bob kept running after the picker closed, because its window is kept for fast reopening. Orbit then used about 9 % CPU (0.9 s per 10 s) with nothing on screen, from the first use of the picker on. The bob now stops when the picker is hidden and starts again when it opens.
+- Measured after closing the picker, twice: 0.01–0.02 s CPU per 20 s (before: 1.3–1.5 s). Switching the animation to `nil` did not stop it; only giving the pearl a new identity does (checked in a separate test program).
+- Tests: TypeScript 75/75, Swift 149/149.
+- Measured for 1.1.34: 9 reconnects in 12 minutes (before: about 27), memory 45 MB after 18 minutes.
+
 ## 1.1.34: Less memory and battery use
 
 - Memory leak: Orbit had grown to 837 MB after 6 days (about 192,000 SwiftUI observation trackings, +80 in 90 s with the settings window closed). The closed window was kept and re-rendered on every 5-second status refresh. It is now released when it closes, the refresh runs only while the window can be seen, and unchanged values are no longer published. Measured: 46 MB and no trackings 90 s after opening and closing Settings.

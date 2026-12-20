@@ -360,7 +360,9 @@ struct PearlsDesign: View {
                 let x = (CGFloat(item.index) - CGFloat(n - 1) / 2) * step
                 let arc = pow(x / max(width / 2, 1), 2) * 14
                 let lit = hovered == item.id || model.highlighted == item.index
-                PearlView(item: item, d: d, lit: lit, showNames: model.showNames)
+                PearlView(bobbing: model.onScreen, item: item, d: d, lit: lit, showNames: model.showNames)
+                    // A repeating animation only ends with its view: hiding swaps in a still one.
+                    .id(model.onScreen)
                     .contentShape(Circle().inset(by: -8))
                     .onHover { h in withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { hovered = h ? item.id : (hovered == item.id ? nil : hovered) } }
                     .onTapGesture { model.onPick(item.id) }
@@ -378,6 +380,9 @@ struct PearlsDesign: View {
 /// its own (no per-frame redraw of the glass), kept apart from the hover and appear
 /// animations so neither of them can make it jump.
 private struct PearlView: View {
+    /// Off while the picker is hidden: its view is kept for the next opening, and SwiftUI
+    /// would go on computing every frame of the bob for a window nobody sees.
+    let bobbing: Bool
     let item: PickerItem
     let d: CGFloat
     let lit: Bool
@@ -408,7 +413,7 @@ private struct PearlView: View {
         .frame(width: d + 20)
         .offset(y: up ? -3.5 : 3.5)
         .animation(.easeInOut(duration: 2.1).repeatForever(autoreverses: true).delay(Double(item.index) * 0.35), value: up)
-        .onAppear { up = true }
+        .onAppear { if bobbing { up = true } }
     }
 }
 
