@@ -679,8 +679,15 @@ function Chat({ s }: { s: PanelState }) {
   const stick = useRef(true);
   const msgs = s.conversation?.messages || [];
   const p = currentProvider(s);
+  // Sending a message brings the chat back to the bottom, even when scrolled up to read.
+  const lastUserId = [...msgs].reverse().find((m) => m.role === "user")?.id;
+  const seenUserId = useRef(lastUserId);
   useLayoutEffect(() => {
     const el = list.current;
+    if (lastUserId !== seenUserId.current) {
+      seenUserId.current = lastUserId;
+      stick.current = true;
+    }
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   });
   const last = msgs[msgs.length - 1];

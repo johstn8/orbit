@@ -147,6 +147,11 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.36: Sending scrolls the sidebar down
+
+- Sending a message (from the input or a suggestion) scrolls the chat to the bottom, also when it was scrolled up; the answer then stays in view as before. Scrolling up while an answer is written still stops the following.
+- Tests: TypeScript 75/75, Swift 149/149. Not tried with a real message (that would use the subscription).
+
 ## 1.1.35: Picker animation stops when hidden
 
 - With the Floating Pearls design, the pearls' endless bob kept running after the picker closed, because its window is kept for fast reopening. Orbit then used about 9 % CPU (0.9 s per 10 s) with nothing on screen, from the first use of the picker on. The bob now stops when the picker is hidden and starts again when it opens.
