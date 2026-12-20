@@ -147,6 +147,14 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.34: Less memory and battery use
+
+- Memory leak: Orbit had grown to 837 MB after 6 days (about 192,000 SwiftUI observation trackings, +80 in 90 s with the settings window closed). The closed window was kept and re-rendered on every 5-second status refresh. It is now released when it closes, the refresh runs only while the window can be seen, and unchanged values are no longer published. Measured: 46 MB and no trackings 90 s after opening and closing Settings.
+- Extension keep-alive: every 5 minutes instead of every minute. Before, the log showed 135 reconnects per hour over 3 profiles; each one starts the profile's background page. Windows, tabs and pages of a profile still wake it at once.
+- Claude sign-in check: when signed in, routine requests reuse the answer for 15 minutes (before 1 minute). `claude --version` runs only after the CLI changed. A sign-in error during a chat, and the explicit refresh, still check at once.
+- ChatGPT limits: the routine `codex app-server` query runs at most every 10 minutes (before 1 minute); it still runs after each ChatGPT answer.
+- Tests: TypeScript 75/75, Swift 149/149 (1 new).
+
 ## 1.1.33: Settings window no longer opens on its own
 
 - Cause (system log): Safari's extension launched Orbit while it was already running (e.g. 12 Dec 17:35 and 18:44, Orbit running since 8 Dec). Its process check is not always complete inside the sandbox. macOS then sends the running Orbit a "reopen", and Orbit answered every reopen with the settings window.

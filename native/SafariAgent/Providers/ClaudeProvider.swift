@@ -89,11 +89,25 @@ enum ClaudeCLI {
         var error: String?
     }
 
+    private static var knownVersion: (file: String, modified: Date?, version: String)?
+
+    /// The CLI's version; asked again only when the installed file changed (updates do that).
+    /// Called on the provider's status queue only.
+    private static func version(of exe: String) -> String? {
+        let file = URL(fileURLWithPath: exe).resolvingSymlinksInPath().path
+        let modified = (try? FileManager.default.attributesOfItem(atPath: file))?[.modificationDate] as? Date
+        if let k = knownVersion, k.file == file, k.modified == modified { return k.version }
+        guard let r = run(exe, ["--version"], timeout: 15), r.status == 0 else { return nil }
+        let v = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        knownVersion = (file, modified, v)
+        return v
+    }
+
     static func authStatus() -> AuthStatus {
         guard let exe = locate() else {
             return AuthStatus(installed: false, loggedIn: false, error: "Claude Code is not installed. Install it from https://code.claude.com, then sign in.")
         }
-        let version = run(exe, ["--version"], timeout: 15)?.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let version = version(of: exe)
         guard let r = run(exe, ["auth", "status"], timeout: 20), let obj = JSON.parse(r.stdout) else {
             return AuthStatus(installed: true, loggedIn: false, version: version, error: "Could not read Claude Code's sign-in status.")
         }
@@ -238,6 +252,13 @@ final class ClaudeSession {
         do { try stdin.write(contentsOf: d) } catch { Log.claude.error("write to claude failed") }
     }
 
+    /// The error to show; a lost sign-in also updates the shown status at once.
+    private func failure(_ result: String?, _ subtype: String?) -> AgentError {
+        let e = ClaudeProvider.mapError(result: result, subtype: subtype, stderr: stderrTail)
+        if e.code == "auth" { Hub.shared.queue.async { Hub.shared.refreshProviders(refresh: true) } }
+        return e
+    }
+
     func terminate() {
         guard let p = process, p.isRunning else { return }
         try? stdin?.close()
@@ -291,7 +312,7 @@ final class ClaudeSession {
             if let sid = m["session_id"] as? String { s.setClaudeSession(sid) }
             let isError = (m["is_error"] as? Bool ?? false) || ((m["subtype"] as? String).map { $0 != "success" } ?? false)
             if isError && !cancelled {
-                s.finish(error: ClaudeProvider.mapError(result: m["result"] as? String, subtype: m["subtype"] as? String, stderr: stderrTail))
+                s.finish(error: failure(m["result"] as? String, m["subtype"] as? String))
             } else {
                 if !sawText, !cancelled, let r = m["result"] as? String, !r.isEmpty { s.text(r) }
                 s.finish(cancelled: cancelled)
@@ -309,7 +330,7 @@ final class ClaudeSession {
         if let s = sink {
             sink = nil
             if interruptRequested { s.finish(cancelled: true) }
-            else { s.finish(error: ClaudeProvider.mapError(result: nil, subtype: "exit \(status)", stderr: stderrTail)) }
+            else { s.finish(error: failure(nil, "exit \(status)")) }
         }
         interruptRequested = false
         Log.claude.info("claude session exited with status \(status, privacy: .public)")
@@ -337,8 +358,13 @@ final class ClaudeProvider: Provider {
 
     init(hub: Hub) { self.hub = hub }
 
+    /// How long a status answers routine requests (each sleeping Safari profile asks when it
+    /// wakes up, and every check starts the CLI). Signed in: rarely changes. Otherwise the
+    /// user may be signing in right now.
+    static func statusMaxAge(_ status: JSONObject) -> TimeInterval { status["available"] as? Bool == true ? 15 * 60 : 60 }
+
     func status(refresh: Bool, completion: @escaping (JSONObject) -> Void) {
-        if !refresh, let c = cachedStatus, Date().timeIntervalSince(cachedAt) < 60 { return completion(c) }
+        if !refresh, let c = cachedStatus, Date().timeIntervalSince(cachedAt) < Self.statusMaxAge(c) { return completion(c) }
         statusQueue.async {
             let a = ClaudeCLI.authStatus()
             var s: JSONObject = ["id": "claude", "name": "Claude", "models": ClaudeProvider.models, "defaultModel": "claude-opus-5-5", "efforts": ClaudeProvider.efforts, "defaultEffort": "medium"]

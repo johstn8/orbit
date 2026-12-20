@@ -742,8 +742,10 @@ browser.windows?.getLastFocused?.({ windowTypes: ["normal"] }).then((w: any) => 
   if (w?.id !== undefined && lastFocusedWindowId === null) lastFocusedWindowId = w.id;
 }).catch(() => {});
 
-// Wake up regularly so the Orbit app can reach this profile (open links, routing, shared logins).
-browser.alarms?.create?.("orbit-keepalive", { periodInMinutes: 1 });
+// Wake up now and then so the Orbit app can reach this profile (shared logins, routing).
+// Each wakeup starts the background page and a new connection in every profile, so not too
+// often: using a window, tab or page of the profile wakes it right away anyway.
+browser.alarms?.create?.("orbit-keepalive", { periodInMinutes: 5 });
 browser.alarms?.onAlarm?.addListener(() => helper.ensure().catch(() => {}));
 browser.tabs.onActivated.addListener(() => helper.ensure().catch(() => {}));
 

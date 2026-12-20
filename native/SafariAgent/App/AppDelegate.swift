@@ -19,17 +19,23 @@ final class AppModel: ObservableObject {
     @Published var isDefaultBrowser = false
     @Published var connectionLog: [String] = []
 
+    /// Publish only real changes: every assignment re-renders the settings window.
+    private func set<T: Equatable>(_ key: ReferenceWritableKeyPath<AppModel, T>, _ value: T) {
+        if self[keyPath: key] != value { self[keyPath: key] = value }
+    }
+
     func refresh() {
         let hub = Hub.shared
-        helperPort = hub.port
-        providers = hub.lastProviderStatus
-        connectionLog = hub.connectionLog
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        set(\.helperPort, hub.port)
+        let status = hub.lastProviderStatus
+        if JSON.string(status) != JSON.string(providers) { providers = status }
+        set(\.connectionLog, hub.connectionLog)
+        set(\.launchAtLogin, SMAppService.mainApp.status == .enabled)
         if let probe = URL(string: "https://example.com"), let handler = NSWorkspace.shared.urlForApplication(toOpen: probe) {
-            isDefaultBrowser = Bundle(url: handler)?.bundleIdentifier == Bundle.main.bundleIdentifier
+            set(\.isDefaultBrowser, Bundle(url: handler)?.bundleIdentifier == Bundle.main.bundleIdentifier)
         }
         SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: extensionBundleIdentifier) { state, _ in
-            DispatchQueue.main.async { self.extensionEnabled = state?.isEnabled }
+            DispatchQueue.main.async { self.set(\.extensionEnabled, state?.isEnabled) }
         }
         ProfileRegistry.shared.refreshTrust()
     }
@@ -53,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let model = AppModel.shared
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
+    /// Keeps the settings window current; runs only while that window is open.
+    private var settingsTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
     let navigation = SettingsNavigation()
 
@@ -70,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // the extension may start Orbit in the background again from now on.
         try? FileManager.default.removeItem(at: Paths.quitMarker)
         watchActivation()
-        Hub.shared.onStatusChange = { [weak self] in self?.model.refresh() }
+        Hub.shared.onStatusChange = { [weak self] in self?.refreshSettingsIfVisible() }
         Hub.shared.start()
         ProfileRegistry.shared.start()
         // Orbit's own shared history was removed in 1.1.13: delete what it had stored.
@@ -90,8 +98,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !CommandLine.arguments.contains("--background") && !launchedForURL && !launchedAsLoginItem {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if !self.launchedForURL { self.openSettings(section: nil) } }
         }
-        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.model.refresh() }
-        model.refresh()
     }
 
     /// Quit from the menu: Safari's extension would otherwise start Orbit again right away
@@ -341,15 +347,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             settingsWindow = w
         }
         model.refresh()
+        if settingsTimer == nil {
+            let t = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refreshSettingsIfVisible() }
+            t.tolerance = 1
+            settingsTimer = t
+        }
         if NSApp.isHidden { NSApp.unhide(nil) }
         setDockPresence(true)
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Only the settings window shows this state: nothing to do while it can't be seen.
+    private func refreshSettingsIfVisible() {
+        if settingsWindow?.occlusionState.contains(.visible) == true { model.refresh() }
+    }
+
     func windowWillClose(_ notification: Notification) {
-        // Keep running in the menu bar.
-        if (notification.object as? NSWindow) === settingsWindow { setDockPresence(false) }
+        guard let w = notification.object as? NSWindow, w === settingsWindow else { return }
+        // Keep running in the menu bar, without the window: a closed but kept window went on
+        // rendering every status change, and SwiftUI's change tracking grew without limit.
+        setDockPresence(false)
+        settingsTimer?.invalidate()
+        settingsTimer = nil
+        settingsWindow = nil
+        w.delegate = nil
+        w.setFrameAutosaveName("") // the next window takes the saved position over
+        DispatchQueue.main.async { w.contentView = nil }
     }
 
     // Orbit lives in the menu bar. It shows up in ⌘Tab and the Dock only while its settings
@@ -358,7 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // the menu bar brings it back. A minimized window keeps it (so it can be restored).
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard let w = notification.object as? NSWindow, w === settingsWindow else { return }
-        if w.occlusionState.contains(.visible) { setDockPresence(true) }
+        if w.occlusionState.contains(.visible) { setDockPresence(true); model.refresh() }
         else if !w.isMiniaturized && !NSApp.isActive { setDockPresence(false) }
     }
 

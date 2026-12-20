@@ -25,11 +25,11 @@ enum CodexUsage {
         return nil
     }
 
-    /// Refresh the ChatGPT limits (at most once a minute unless `force`).
+    /// Refresh the ChatGPT limits (at most every 10 minutes unless `force`: after each answer).
     static func refresh(accountEmail: String?, force: Bool = false) {
         guard let email = accountEmail?.lowercased(), !email.isEmpty, let exe = locate() else { return }
         lock.lock()
-        if running || (!force && Date().timeIntervalSince(lastRun) < 60) { lock.unlock(); return }
+        if running || (!force && Date().timeIntervalSince(lastRun) < 600) { lock.unlock(); return }
         running = true
         lastRun = Date()
         lock.unlock()

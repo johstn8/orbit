@@ -38,6 +38,7 @@ final class ProfileRegistry: ObservableObject {
     func start() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.syncFromSafariInBackground() }
         syncTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.syncFromSafariInBackground() }
+        syncTimer?.tolerance = 15 // lets macOS combine it with other wakeups
     }
 
     func setConnected(_ s: Set<String>) {
@@ -94,7 +95,7 @@ final class ProfileRegistry: ObservableObject {
     /// A window of an instance's profile got focus: learn which Safari profile that is.
     func profileFocused(_ id: String, left: Double? = nil, size: CGSize? = nil) {
         lastFocusedProfile = id
-        guard accessibilityTrusted else { return }
+        guard AXIsProcessTrusted() else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             guard let front = SafariAX.focusedWindow(), let name = SafariAX.profile(of: front)?.name else { return }
             // The event can arrive late (a sleeping extension wakes up first): only learn the
@@ -176,7 +177,10 @@ final class ProfileRegistry: ObservableObject {
 
     // MARK: Safari as the source of truth
 
-    func refreshTrust() { accessibilityTrusted = AXIsProcessTrusted() }
+    func refreshTrust() {
+        let now = AXIsProcessTrusted()
+        if now != accessibilityTrusted { accessibilityTrusted = now }
+    }
 
     /// Shows the system prompt that leads the user to Privacy & Security ▸ Accessibility.
     func requestAccessibility() {
