@@ -130,6 +130,7 @@ do {
 section("Claude error mapping and prompts")
 do {
     check(ClaudeProvider.mapError(result: "Invalid API key · Please run /login", subtype: "error", stderr: "").code == "auth", "auth error mapped")
+    check(SafariController.launchWithoutWindowEvent().eventClass == 0x6173_6372 && SafariController.launchWithoutWindowEvent().eventID == 0x6E6F_6F70, "Safari is started with the launch event, not open")
     check(ClaudeProvider.statusMaxAge(["available": true]) == 900 && ClaudeProvider.statusMaxAge(["available": false]) == 60, "signed-in status is asked rarely, signed-out soon again")
     check(ClaudeProvider.mapError(result: nil, subtype: "error_max_turns", stderr: "").code == "max_turns", "max turns mapped")
     let msg = Prompts.userMessage(text: "Summarize", context: ["tabId": 5, "url": "https://a.test", "title": "A", "selection": "picked"])

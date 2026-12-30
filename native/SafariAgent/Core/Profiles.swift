@@ -946,6 +946,12 @@ enum SafariController {
                   let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: safariBundleId) else { return false }
             let cfg = NSWorkspace.OpenConfiguration()
             cfg.activates = true
+            // Start it like AppleScript's `launch`: without the usual "open" event, Safari
+            // doesn't open its own new window (in the profile used last) before Orbit opens
+            // the chosen profile's. Windows Safari restores from the last session still come back.
+            cfg.appleEvent = launchWithoutWindowEvent()
+            // Safari has no window until Orbit opens one: the Dock watcher must not step in.
+            openingUntil = max(openingUntil, Date().addingTimeInterval(10))
             NSWorkspace.shared.openApplication(at: url, configuration: cfg)
             return true
         }
@@ -958,6 +964,12 @@ enum SafariController {
             }
         }
         return false
+    }
+
+    /// AppleScript's `launch` event (ascr/noop): starts an app without asking it to open a window.
+    static func launchWithoutWindowEvent() -> NSAppleEventDescriptor {
+        NSAppleEventDescriptor(eventClass: AEEventClass(0x6173_6372) /* ascr */, eventID: AEEventID(0x6E6F_6F70) /* noop */,
+                               targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
     }
 
     /// Bring the profile's most recently used window to the front, or open a new window.
@@ -1010,7 +1022,7 @@ enum SafariController {
         //    windows between Spaces).
         let opened = await MainActor.run { () -> Bool in
             guard AXIsProcessTrusted(), let name else { return false }
-            openingUntil = Date().addingTimeInterval(2)
+            openingUntil = max(openingUntil, Date().addingTimeInterval(2))
             guard SafariAX.pressNewWindow(profileName: name) else { return false }
             activateSafari()
             if let screen {
@@ -1026,7 +1038,8 @@ enum SafariController {
             await MainActor.run { activateSafari() }
             return .done
         }
-        let trusted = await MainActor.run { AXIsProcessTrusted() }
+        // Nothing opened: at least bring Safari up as before (it opens a window if it has none).
+        let trusted = await MainActor.run { () -> Bool in activateSafari(); return AXIsProcessTrusted() }
         if !trusted { return .fallback(.accessibility("Needed to switch Safari windows")) }
         return .fallback(.unknownProfile(name ?? "this profile"))
     }

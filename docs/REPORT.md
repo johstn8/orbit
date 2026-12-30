@@ -147,6 +147,12 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.37: No extra window when Orbit starts Safari
+
+- Opening a profile (shortcut, picker, menu) while Safari wasn't running: Orbit started Safari with the normal "open" event, so Safari first opened its own new window in the profile used last, and Orbit then opened the chosen profile's window. Orbit now starts Safari like AppleScript's `launch` (event ascr/noop), which doesn't ask for a window; windows Safari restores from the last session still come back. Checked with TextEdit: 1 window with the normal start, 0 with this one.
+- The Dock watcher waits while Orbit starts Safari, so it doesn't open a window for the moment Safari has none. If Orbit can't open the profile's window, it brings Safari up as before.
+- Tests: Swift 150/150 (1 new), TypeScript 75/75. Not tried with Safari itself, since that means quitting it.
+
 ## 1.1.36: Sending scrolls the sidebar down
 
 - Sending a message (from the input or a suggestion) scrolls the chat to the bottom, also when it was scrolled up; the answer then stays in view as before. Scrolling up while an answer is written still stops the following.
