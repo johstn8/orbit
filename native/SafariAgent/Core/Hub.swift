@@ -474,11 +474,15 @@ final class Hub {
                 reply(.success(["allow": ok]))
             }
         case "notice.tab_closed":
-            guard c.role == "extension", let profile, let conv = p["conversationId"] as? String, let run = runs[conv], !run.cancelled, run.profileId == profile else {
-                return reply(.success(["shown": false]))
+            guard c.role == "extension", let profile else { return reply(.success(["shown": false])) }
+            let conv = p["conversationId"] as? String ?? ""
+            let working = runs[conv].map { !$0.cancelled && $0.profileId == profile } ?? false
+            let notice = OrbitNotice.tabClosed(profile: profile, conversation: conv, url: p["url"] as? String, working: working)
+            // Quitting Safari closes every tab too: no notice then.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").isEmpty else { return }
+                AppDelegate.shared?.notify(notice)
             }
-            let notice = OrbitNotice.tabClosed(profile: profile, conversation: conv, url: p["url"] as? String)
-            DispatchQueue.main.async { AppDelegate.shared?.notify(notice) }
             reply(.success(["shown": true]))
         case "profiles.list":
             let s = SettingsStore.shared.current

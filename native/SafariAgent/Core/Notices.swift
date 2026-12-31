@@ -53,8 +53,12 @@ struct OrbitNotice {
         }
     }
 
-    static func tabClosed(profile: String, conversation: String, url: String?) -> OrbitNotice {
+    static func tabClosed(profile: String, conversation: String, url: String?, working: Bool = true) -> OrbitNotice {
         let web = url.flatMap { $0.count < 8000 && ($0.lowercased().hasPrefix("https://") || $0.lowercased().hasPrefix("http://")) ? $0 : nil }
+        guard working else {
+            return OrbitNotice(title: "Orbit was open in that tab", body: "You can reopen the page with its chat.",
+                               action: web.map { .reopenTab(profile: profile, conversation: conversation, url: $0) })
+        }
         return OrbitNotice(title: "Orbit was still working in that tab",
                            body: web == nil ? "The tab you closed belongs to a chat that hasn't finished." : "The tab you closed belongs to a chat that hasn't finished. Reopen it so the chat can go on.",
                            action: web.map { .reopenTab(profile: profile, conversation: conversation, url: $0) })

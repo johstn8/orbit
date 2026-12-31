@@ -24,6 +24,8 @@ export interface RoutingDeps {
   config(): InstanceConfig | null;
   request(method: string, params: any, timeoutMs?: number): Promise<any>;
   notifyTab(tabId: number, notice: { text: string; url?: string; tone: "routed" | "failed" }): void;
+  /** Orbit is about to replace this tab's page: Safari must not ask the user. */
+  allowLeave?(tabId: number): Promise<void>;
   /** Tabs the AI agent is working in: its navigations are never routed away. */
   isAgentTab(tabId: number): boolean;
   /** Resolves once the persisted configuration is loaded (the background may just have woken up). */
@@ -369,6 +371,7 @@ export class RoutingEngine {
       await browser.tabs.create({ url, active: true });
     } else {
       this.exemptNext(tabId);
+      await this.deps.allowLeave?.(tabId);
       await browser.tabs.update(tabId, { url });
     }
   }

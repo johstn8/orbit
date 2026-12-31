@@ -1,4 +1,4 @@
-// Warns before a tab is closed in which a chat is still working.
+// Warns before a tab is closed in which the sidebar is open or a chat is still working.
 //
 // Safari lets extensions neither stop nor delay closing a tab. The page itself can make
 // Safari ask ("leave this page?"), which the content script does while the tab is guarded.
@@ -10,7 +10,9 @@ export interface CloseGuardHost {
   working(): Map<number, string>;
   /** Turn the page's question on or off; resolves with the page's address. */
   send(tabId: number, on: boolean): Promise<{ url?: string } | undefined>;
-  closed(conversationId: string, url: string | undefined): void;
+  /** The sidebar is open in this tab: its page's address and chat, if known. */
+  open(tabId: number): { url?: string; conv?: string } | undefined;
+  closed(conversationId: string | undefined, url: string | undefined): void;
 }
 
 const RENEW_MS = 60_000; // the page forgets after 3 minutes, should this background go away
@@ -54,6 +56,9 @@ export class CloseGuard {
     const quiet = (this.expected.get(tabId) ?? 0) > this.now();
     this.tabs.delete(tabId);
     this.expected.delete(tabId);
-    if (t && !quiet) this.host.closed(t.conv, t.url);
+    if (quiet) return;
+    const open = this.host.open(tabId);
+    if (t) this.host.closed(t.conv, t.url || open?.url);
+    else if (open?.url) this.host.closed(open.conv, open.url);
   }
 }

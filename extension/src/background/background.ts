@@ -36,6 +36,8 @@ const state: PanelState = {
 
 // Tabs in which the user opened the sidebar (per tab, like Safari's own sidebar is per window).
 const panelTabs = new Set<number>();
+/** Address of the page in each of those tabs, to reopen one closed by mistake. */
+const panelUrls = new Map<number, string>();
 // Per conversation: tabs the agent may use in "This tab only" scope (bound tabs + tabs it opened).
 const allowedTabs = new Map<string, Set<number>>();
 // ---- chats: one per sidebar (tab), so different tabs can work on different things ----
@@ -99,6 +101,11 @@ const closeGuard = new CloseGuard({
     return m;
   },
   send: (tabId, on) => tabRpc(tabId, { kind: "guard", on }, false),
+  open: (tabId) => {
+    if (!panelTabs.has(tabId)) return undefined;
+    const c = slots.get(tabId)?.conversation?.id;
+    return { url: panelUrls.get(tabId), conv: c && !["pending", "local"].includes(c) ? c : savedSlotConvs[String(tabId)] };
+  },
   closed: (conversationId, url) => { helper.request("notice.tab_closed", { conversationId, url }).catch(() => {}); },
 });
 // A chat can think for minutes without any event: keep the page's question alive meanwhile.
@@ -122,7 +129,7 @@ state.sidePanelMode = nativeSidePanel || nativeSidebar ? "native" : "page";
 // use) is kept in session storage, which survives the background going to sleep but not
 // a Safari restart. Without session storage it is cleared when the profile starts.
 const tabStore = browser.storage.session ?? browser.storage.local;
-const TAB_KEYS = ["panelTabs", "allowedTabs", "agentTabs", "slotConvs"];
+const TAB_KEYS = ["panelTabs", "panelUrls", "allowedTabs", "agentTabs", "slotConvs"];
 if (browser.storage.session) browser.storage.local.remove(TAB_KEYS).catch(() => {});
 else browser.runtime.onStartup?.addListener(() => {
   panelTabs.clear();
@@ -138,6 +145,7 @@ async function loadPersisted() {
     if (t.slotConvs && typeof t.slotConvs === "object") savedSlotConvs = { ...t.slotConvs, ...savedSlotConvs };
     if (s.settings) state.settings = { ...DEFAULT_SETTINGS, ...s.settings, models: { ...(s.settings.models || {}) }, effort: { ...(s.settings.effort || {}) } };
     for (const id of t.panelTabs || []) panelTabs.add(id);
+    for (const [k, v] of Object.entries(t.panelUrls || {})) if (!panelUrls.has(Number(k))) panelUrls.set(Number(k), String(v));
     for (const [k, v] of Object.entries(t.allowedTabs || {})) allowedTabs.set(k, new Set(v as number[]));
     for (const [k, v] of Object.entries(t.agentTabs || {})) if (!agentTabs.has(k)) agentTabs.set(k, v as any);
     if (s.orbitConfig && !instanceConfig) instanceConfig = s.orbitConfig;
@@ -154,7 +162,16 @@ function saveSettings() {
   browser.storage.local.set({ settings: state.settings }).catch(() => {});
 }
 function savePanelTabs() {
-  tabStore.set({ panelTabs: [...panelTabs] }).catch(() => {});
+  for (const id of [...panelUrls.keys()]) if (!panelTabs.has(id)) panelUrls.delete(id);
+  tabStore.set({ panelTabs: [...panelTabs], panelUrls: Object.fromEntries(panelUrls) }).catch(() => {});
+}
+function notePanelUrl(tabId: number, url?: string) {
+  if (!url || !panelTabs.has(tabId) || panelUrls.get(tabId) === url) return;
+  panelUrls.set(tabId, url);
+  savePanelTabs();
+}
+async function allowLeave(tabId: number, ms?: number) {
+  if (closeGuard.has(tabId) || panelTabs.has(tabId)) await Promise.race([tabRpc(tabId, { kind: "allow_leave", ms }, false).catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
 }
 function allowTab(conversationId: string, tabId: number) {
   let set = allowedTabs.get(conversationId);
@@ -220,6 +237,7 @@ const routing = new RoutingEngine({
   config: () => instanceConfig,
   request: (m, p, t) => helper.request(m, p, t),
   notifyTab: (tabId, notice) => tabRpc(tabId, { kind: "route_notice", ...notice }, false).catch(() => {}),
+  allowLeave: (tabId) => allowLeave(tabId),
   isAgentTab: (tabId) => indicatorTabs.has(tabId),
   ready: () => persistedReady,
 });
@@ -248,7 +266,7 @@ const executor = new ToolExecutor({
   beforeNavigation: () => routing.pauseBriefly(2500),
   allowLeave: async (tabId, ms, closing) => {
     if (closing) closeGuard.expect(tabId);
-    if (closeGuard.has(tabId)) await Promise.race([tabRpc(tabId, { kind: "allow_leave", ms }, false).catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
+    await allowLeave(tabId, ms);
   },
   request: (m, p, t) => helper.request(m, p, t),
   setAgentTab: (id, tabId, windowId) => {
@@ -377,18 +395,20 @@ async function handleCall(msg: any): Promise<any> {
       return { allow: ok };
     }
     case "reopen_tab": {
-      // "Reopen Tab" in the notice after a tab was closed while its chat works on.
+      // "Reopen Tab" in the notice after a tab was closed with the sidebar open or its chat at work.
       const conv = String(p.conversationId || ""), url = String(p.url || "");
       if (!/^https?:/i.test(url)) throw new Error("Not a web address.");
       routing.pauseBriefly(2500);
       const tab = await browser.tabs.create({ url, active: true });
       await browser.windows.update(tab.windowId, { focused: true }).catch(() => {});
-      agentTabs.set(conv, { tabId: tab.id, windowId: tab.windowId });
-      allowTab(conv, tab.id);
-      tabStore.set({ agentTabs: Object.fromEntries(agentTabs) }).catch(() => {});
-      savedSlotConvs[String(tab.id)] = conv;
-      await restoreSlot(tab.id);
-      saveSlots();
+      if (conv) {
+        agentTabs.set(conv, { tabId: tab.id, windowId: tab.windowId });
+        allowTab(conv, tab.id);
+        tabStore.set({ agentTabs: Object.fromEntries(agentTabs) }).catch(() => {});
+        savedSlotConvs[String(tab.id)] = conv;
+        await restoreSlot(tab.id);
+        saveSlots();
+      }
       panelTabs.add(tab.id);
       savePanelTabs();
       showPanelIn(tab).catch(() => {});
@@ -820,11 +840,13 @@ async function setPanelInTab(tab: any, open: boolean) {
   if (open && !panelTabs.has(tab.id)) freshSlot(tab.id);
   if (open) panelTabs.add(tab.id);
   else panelTabs.delete(tab.id);
+  if (open) notePanelUrl(tab.id, tab.url);
   savePanelTabs();
   await tabRpc(tab.id, { kind: "panel", action: open ? "show" : "hide", width: state.settings.panelWidth, focus: open }, open).catch(() => {});
 }
 
-browser.tabs.onRemoved.addListener((tabId: number) => {
+browser.tabs.onRemoved.addListener(async (tabId: number) => {
+  await persistedReady; // the background may just have woken up for this
   closeGuard.removed(tabId);
   if (panelTabs.delete(tabId)) savePanelTabs();
   tabPanel.delete(tabId);
@@ -893,6 +915,7 @@ browser.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (r: 
     case "hello":
       helper.ensure().catch(() => {});
       persistedReady.then(() => {
+        if (tabId !== undefined) notePanelUrl(tabId, sender?.tab?.url);
         sendResponse({
           ok: true,
           panelOpen: tabId !== undefined && panelTabs.has(tabId) && state.sidePanelMode === "page",

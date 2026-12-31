@@ -1,6 +1,6 @@
 {
   "name": "safari-agent-extension",
-  "version": "1.1.42",
+  "version": "1.1.43",
   "private": true,
   "type": "module",
   "scripts": {

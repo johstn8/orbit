@@ -271,11 +271,15 @@ function main() {
     try { panelFrame?.contentWindow?.focus(); } catch { /* ignore */ }
   };
 
+  // ---------------- warning before closing a tab with the sidebar open or a chat at work ----------------
+  const leaveGuard = createLeaveGuard(() => extensionAlive(), () => { try { browser.runtime.sendMessage({ kind: "leave_asked" }).catch(() => {}); } catch { /* orphaned */ } });
+
   const showPanel = (width?: number, focus = false) => {
     if (width) panelWidth = Math.max(320, Math.min(900, width));
     // Always leave some of the page visible in narrow windows.
     panelWidth = Math.max(320, Math.min(panelWidth, window.innerWidth - 280));
     wanted = true;
+    leaveGuard.setOpen(true);
     if (panelHost) {
       // Already there: never rebuild (that would reload the panel and lose focus).
       panelHost.style.width = panelWidth + "px";
@@ -419,6 +423,7 @@ function main() {
 
   const hidePanel = () => {
     wanted = false;
+    leaveGuard.setOpen(false);
     stopFixing();
     if (panelHost) {
       stats.panelHides++;
@@ -428,9 +433,6 @@ function main() {
     }
     writePush();
   };
-
-  // ---------------- warning before closing a tab a chat works in ----------------
-  const leaveGuard = createLeaveGuard(() => extensionAlive(), () => { try { browser.runtime.sendMessage({ kind: "leave_asked" }).catch(() => {}); } catch { /* orphaned */ } });
 
   // ---------------- agent activity indicator ----------------
   let indicator: HTMLElement | null = null;
@@ -480,7 +482,7 @@ function main() {
     </style><div class="card"><div class="t">Reload to use Orbit here</div>
       <div class="sub">This tab was open while Orbit was updated, or the site blocks the sidebar.</div>
       <div class="b"><button class="close">Not Now</button><button class="primary reload">Reload Page</button></div></div>`;
-    root.querySelector(".reload")!.addEventListener("click", () => location.reload());
+    root.querySelector(".reload")!.addEventListener("click", () => { leaveGuard.allow(5000); location.reload(); });
     root.querySelector(".close")!.addEventListener("click", () => {
       el.remove();
       browser.runtime.sendMessage({ kind: "toggle_panel_closed" }).catch(() => {});
