@@ -181,6 +181,20 @@ export interface PanelState {
   agent: AgentAccess;
   /** Plan usage limits each provider last reported (5-hour and weekly). */
   usage?: Record<string, ProviderUsage>;
+  update?: UpdateState;
+}
+
+/** New versions of Orbit, as the app reports them. */
+export interface UpdateState {
+  current: string;
+  available?: string;
+  /** The user closed the button for this version. */
+  dismissed: boolean;
+  phase: "idle" | "checking" | "updating";
+  error?: string;
+  checkedAt?: number;
+  /** Some chat is working (it would stop). */
+  busy?: boolean;
 }
 
 export interface UsageWindow {
@@ -215,6 +229,7 @@ export type PanelToBackground =
   | { type: "claude_login" }
   | { type: "refresh_providers" }
   | { type: "reconnect" }
+  | { type: "update"; action: "check" | "dismiss" | "install" }
   | { type: "close_panel" }
   | { type: "set_computer_access"; access?: ComputerAccess; allowCommands?: boolean; allowJavaScript?: boolean; removeFolder?: string }
   | { type: "choose_folders" }

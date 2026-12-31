@@ -92,6 +92,7 @@ struct GeneralPane: View {
                         Text("Profiles, routing, shared logins and an AI agent for Safari.").foregroundStyle(.secondary)
                     }
                 }.padding(.vertical, 4)
+                UpdateRow()
             }
             Section("Links from Other Apps") {
                 HStack {
@@ -997,6 +998,34 @@ struct AgentPane: View {
             }
             Spacer()
             accessory()
+        }
+    }
+}
+
+// MARK: - Update
+
+struct UpdateRow: View {
+    @ObservedObject private var updater = Updater.shared
+    @State private var confirming = false
+
+    var body: some View {
+        let s = updater.state
+        LabeledContent {
+            if let v = s.available {
+                Button(s.phase == .updating ? "Updating…" : "Update to \(v)…") { confirming = true }
+                    .buttonStyle(.borderedProminent).disabled(s.phase != .idle)
+            } else {
+                Button(s.phase == .checking ? "Checking…" : "Check for Updates") { updater.check() }.disabled(s.phase != .idle)
+            }
+        } label: {
+            Text(s.available == nil ? "Version \(Updater.currentVersion)" : "Update available")
+            Text(s.error ?? (s.available != nil ? "You have \(Updater.currentVersion)." : s.checked != nil ? "Orbit is up to date." : "Updates come from GitHub."))
+        }
+        .confirmationDialog("Update Orbit?", isPresented: $confirming) {
+            Button("Update") { updater.install { _ in } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Orbit restarts, and running chats stop. Reload pages open in Safari to use the sidebar there again.")
         }
     }
 }

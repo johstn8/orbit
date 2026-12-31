@@ -38,8 +38,7 @@ The agent uses subscriptions you already have, with no API keys:
 - **macOS 26 or later with Safari 26 or later** is recommended.
   - Orbit builds for macOS 14 and later.
   - Profile features rely on Safari's interface and were tested with **macOS 27.3 and Safari 27.3**.
-- **Xcode 26 or later**, free from the Mac App Store. Orbit is built from source on your Mac; there's no prebuilt download.
-- **Node.js 22 or later**, from [nodejs.org](https://nodejs.org) or `brew install node`.
+- **To build it yourself (recommended):** Xcode 26 or later, free from the Mac App Store, and Node.js 22 or later, from [nodejs.org](https://nodejs.org) or `brew install node`.
 - **Optional:** a free Apple ID in Xcode. Without one, Safari forgets the extension every time it restarts (see step 2).
 - **Optional, for the AI agent:** a Claude subscription with Claude Code installed, or a ChatGPT plan.
 
@@ -64,6 +63,10 @@ This puts `Orbit.app` in `/Applications` (or `~/Applications` with `scripts/inst
 
 `build.sh` finds the certificate automatically.
 
+**Without Xcode:** download `Orbit.zip` from the [latest release](https://github.com/johstn8/orbit/releases/latest), unzip it and move Orbit to Applications.
+- The download isn't notarized by Apple, so macOS blocks it the first time. Allow it in **System Settings › Privacy & Security › Open Anyway**.
+- It has no developer certificate, so the next paragraph applies. macOS may also ask for Orbit's permissions again after each update.
+
 Without a certificate, Orbit is signed "to run locally". Safari then only loads it while **Settings › Developer › Allow unsigned extensions** is on, and you must turn that on again after every Safari restart.
 
 **3. Turn on the extension in Safari.**
@@ -79,6 +82,12 @@ Without a certificate, Orbit is signed "to run locally". Safari then only loads 
 - **Use Orbit as default browser** *(optional)*: lets Orbit handle links from other apps.
 
 If something is missing later, Orbit's message tells you what and has a button that opens the right settings page.
+
+## Updates
+
+Orbit asks GitHub for a new version when it starts and once an hour. If there is one, the sidebar shows **Update available**, and you can always update in the sidebar's settings or in **Orbit Settings › General**. Nothing is installed until you confirm.
+
+Orbit checks each download's signature before installing it. If your copy is signed with your own Apple Development certificate, the update is signed with it too, so Orbit keeps its permissions.
 
 ## Set up the AI agent (optional)
 

@@ -147,6 +147,13 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.44: Updates from GitHub
+
+- The sidebar shows a blue "Update available" button (with an x) under the settings button when GitHub has a newer release. The sidebar's settings and Orbit Settings > General always offer the update. It warns first: Orbit restarts, the page reloads, running chats stop.
+- `scripts/release.sh` publishes the built version. The download carries no developer certificate (it contains the Apple ID's email address) and no build paths; the script stops if it still finds personal data.
+- `Core/Updater.swift` checks the download's Ed25519 signature, bundle id and version, signs it with the certificate the running copy has, checks it against that copy's designated requirement, then swaps the apps after Orbit quits. The old app comes back if the swap fails. The private key is in the login keychain ("Orbit update signing key").
+- Not notarized: that needs the paid Apple Developer Program. macOS warns when the download is first opened by hand.
+
 ## 1.1.43: The close warning shows whenever the sidebar is open
 
 - Closing a tab now asks whenever the sidebar is open in it, not only while a chat works. Links, forms, ⌘R and the agent's own steps still don't ask. Typing another address, going back, or a page forwarding by itself does.

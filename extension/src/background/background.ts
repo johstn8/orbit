@@ -203,6 +203,7 @@ function broadcast(immediate = false) {
       const conv = slot.conversation;
       const view: PanelState = {
         ...state,
+        update: state.update && { ...state.update, busy: runningConvs.size > 0 },
         conversation: conv,
         running: slotRunning(slot),
         statusText: (conv && convStatus.get(conv.id)) || slot.statusText || state.statusText,
@@ -300,6 +301,7 @@ async function refreshAfterConnect() {
     setProviders(providers);
     state.conversations = conversations;
     broadcast();
+    helper.request("update.get").then((u) => { state.update = u; broadcast(); }).catch(() => {});
     const running = await helper.request("chat.running").catch(() => null);
     runningConvs.clear();
     for (const id of running?.conversationIds || (running?.conversationId ? [running.conversationId] : [])) runningConvs.add(String(id));
@@ -354,6 +356,9 @@ function onHelperMessage(msg: any) {
     case "usage":
       if (msg.usage && typeof msg.usage === "object") { state.usage = msg.usage; broadcast(); }
       break;
+    case "update":
+      if (msg.update && typeof msg.update === "object") { state.update = msg.update; broadcast(); }
+      break;
     case "event":
       applyEvent(msg.conversationId, msg.event);
       break;
@@ -378,6 +383,23 @@ function onHelperMessage(msg: any) {
       break;
   }
 }
+
+/** After an update started from a sidebar: reload that page, as announced there. */
+async function afterUpdate() {
+  await persistedReady;
+  const { updateReload: r } = await browser.storage.local.get("updateReload").catch(() => ({}));
+  if (!r || r.from === VERSION) return;
+  await browser.storage.local.remove("updateReload").catch(() => {});
+  if (Date.now() > r.until) return;
+  const tabs = (await browser.tabs.query({}).catch(() => [])).filter((t: any) => t.url === r.url);
+  const tab = tabs.find((t: any) => t.active) || tabs[0];
+  if (!tab) return;
+  panelTabs.add(tab.id);
+  notePanelUrl(tab.id, tab.url);
+  savePanelTabs();
+  await browser.tabs.reload(tab.id).catch(() => {});
+}
+afterUpdate();
 
 // ---------------- calls from the Orbit app ----------------
 
@@ -1183,6 +1205,20 @@ async function handlePanelMessage(msg: PanelToBackground, port: any) {
       broadcast(true);
       return;
     }
+    case "update":
+      if (msg.action === "install") {
+        // The new version reloads this page and opens the sidebar in it again (see afterUpdate).
+        const tab = portTab !== undefined ? await browser.tabs.get(portTab).catch(() => null) : null;
+        if (tab?.url) await browser.storage.local.set({ updateReload: { url: tab.url, from: VERSION, until: Date.now() + 300_000 } }).catch(() => {});
+      }
+      try {
+        const u = await helper.request(`update.${msg.action}`, {}, msg.action === "install" ? 300_000 : 60_000);
+        if (msg.action !== "install") { state.update = u; broadcast(); }
+      } catch {
+        // Orbit reports a failed update itself (state.update.error).
+        if (msg.action === "install") browser.storage.local.remove("updateReload").catch(() => {});
+      }
+      return;
     case "open_app_settings":
       await helper.request("app.open_settings", { section: msg.section });
       return;

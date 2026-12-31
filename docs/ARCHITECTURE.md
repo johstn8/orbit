@@ -446,7 +446,7 @@ native/
   SafariAgent/Providers/   ClaudeProvider, ChatGPTAuth, ChatGPTProvider
   SafariAgentExtension/    SafariWebExtensionHandler.swift
   Tests/main.swift         Swift unit tests
-scripts/                   build.sh, install.sh, test-native.sh, make-icons.swift (draws the icons: white sparkles on blue for the app, blue sparkles without background for the extension)
+scripts/                   build.sh, install.sh, release.sh (publishes a version on GitHub), update-key.swift, test-native.sh, make-icons.swift (draws the icons: white sparkles on blue for the app, blue sparkles without background for the extension)
 tests/                     fixtures/routing-cases.json, integration/, e2e/
 test-site/                 local test pages
 docs/                      ARCHITECTURE.md, REPORT.md

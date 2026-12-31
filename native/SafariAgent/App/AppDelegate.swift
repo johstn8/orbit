@@ -84,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Orbit's own shared history was removed in 1.1.13: delete what it had stored.
         try? FileManager.default.removeItem(at: Paths.support.appendingPathComponent("history.json"))
         SafariDockWatcher.shared.start()
+        Updater.shared.onChange = { Hub.shared.updateChanged() }
+        Updater.shared.start()
         setupStatusItem()
         NSApp.mainMenu = makeMainMenu()
         HotKey.shared.onPress = { [weak self] in self?.showPicker() }

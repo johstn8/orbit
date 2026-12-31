@@ -250,6 +250,21 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid color-mix(in s
 .btn.small { padding: 4px 11px; font-size: 12px; flex: none; }
 :root[data-provider="claude"] .btn.primary { background: var(--send-bg); }
 
+/* ---------- update ---------- */
+.update-bar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding: 0 12px 6px; flex: none; }
+.update-pill { display: inline-flex; align-items: center; height: 28px; border-radius: 14px; background: #0a6cff; color: #fff; animation: rise .25s var(--ease); }
+.update-pill button { border: 0; background: transparent; color: inherit; height: 28px; }
+.update-main { padding: 0 4px 0 13px; font-weight: 600; font-size: 12.5px; border-radius: 14px 0 0 14px; }
+.update-main:only-child { padding-right: 13px; }
+.update-x { width: 26px; display: grid; place-items: center; opacity: .8; border-radius: 0 14px 14px 0; }
+.update-x:hover, .update-main:hover:not(:disabled) { opacity: 1; background: rgba(255, 255, 255, .16); }
+.update-x svg { width: 12px; height: 12px; }
+.update-card { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 18px; background: var(--menu-bg); box-shadow: 0 0 0 .5px var(--line), 0 6px 20px rgba(0, 0, 0, .12); }
+.update-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.btn.update-go, :root[data-provider] .btn.update-go { background: #0a6cff; color: #fff; }
+.btn:disabled { opacity: .55; }
+.update-error { font-size: 11.5px; color: var(--bad); text-align: right; }
+
 /* ---------- composer ---------- */
 .composer { padding: 4px 12px 12px; flex: none; }
 .composer-box {

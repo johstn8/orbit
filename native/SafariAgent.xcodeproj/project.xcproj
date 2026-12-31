@@ -52,6 +52,7 @@
             { "path": "SessionSharing.swift", "target-membership": [ "SafariAgent/compile-sources" ] },
             { "path": "SafariDockWatcher.swift", "target-membership": [ "SafariAgent/compile-sources" ] },
             { "path": "Notices.swift", "target-membership": [ "SafariAgent/compile-sources" ] },
+            { "path": "Updater.swift", "target-membership": [ "SafariAgent/compile-sources" ] },
           ],
         },
         {
@@ -133,7 +134,7 @@
         "CODE_SIGN_IDENTITY": "-",
         "CODE_SIGN_STYLE": "Manual",
         "COMBINE_HIDPI_IMAGES": "YES",
-        "CURRENT_PROJECT_VERSION" : "41",
+        "CURRENT_PROJECT_VERSION" : "42",
         "ENABLE_APP_SANDBOX": "NO",
         "ENABLE_HARDENED_RUNTIME": "NO",
         "GENERATE_INFOPLIST_FILE": "YES",
@@ -147,7 +148,7 @@
           "@executable_path/../Frameworks",
         ],
         "MACOSX_DEPLOYMENT_TARGET": "14.0",
-        "MARKETING_VERSION" : "1.1.43",
+        "MARKETING_VERSION" : "1.1.44",
         "OTHER_LDFLAGS": [
           "-framework",
           "SafariServices",
@@ -171,7 +172,7 @@
         "CODE_SIGN_ENTITLEMENTS": "SafariAgentExtension/SafariAgentExtension.entitlements",
         "CODE_SIGN_IDENTITY": "-",
         "CODE_SIGN_STYLE": "Manual",
-        "CURRENT_PROJECT_VERSION" : "41",
+        "CURRENT_PROJECT_VERSION" : "42",
         "ENABLE_APP_SANDBOX": "YES",
         "ENABLE_HARDENED_RUNTIME": "NO",
         "GENERATE_INFOPLIST_FILE": "YES",
@@ -184,7 +185,7 @@
           "@executable_path/../../../../Frameworks",
         ],
         "MACOSX_DEPLOYMENT_TARGET": "14.0",
-        "MARKETING_VERSION" : "1.1.43",
+        "MARKETING_VERSION" : "1.1.44",
         "OTHER_LDFLAGS": [
           "-framework",
           "SafariServices",

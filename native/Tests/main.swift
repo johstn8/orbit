@@ -1,6 +1,7 @@
 import PDFKit
 // Unit tests for the native helper. Built and run by scripts/test-native.sh
 // (main.swift; compiled together with the app's Core and Providers sources).
+import CryptoKit
 import Foundation
 import Security
 import Network
@@ -126,6 +127,51 @@ do {
 }
 
 // MARK: Claude
+
+section("Updates")
+do {
+    check(Updater.isNewer("v1.1.44", than: "1.1.43") && Updater.isNewer("v1.2", than: "1.1.99") && Updater.isNewer("v1.10.0", than: "1.9.9"), "newer versions")
+    check(!Updater.isNewer("v1.1.43", than: "1.1.43") && !Updater.isNewer("v1.1.9", than: "1.1.43") && !Updater.isNewer("v1.1", than: "1.1.0"), "same and older versions")
+    check(Updater.version("v1.1.44/../../evil") == nil && Updater.version("1.1.44") == nil && Updater.version("v1.1.44\n") == nil, "odd tags are refused")
+    let k = Curve25519.Signing.PrivateKey(), pub = k.publicKey.rawRepresentation.base64EncodedString()
+    let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("orbit-update-test-\(getpid())")
+    defer { try? fm.removeItem(at: tmp) }
+    func makeZip(_ version: String, id: String = "dev.local.SafariAgent") -> Data {
+        let dir = tmp.appendingPathComponent("src-\(UUID().uuidString)"), app = dir.appendingPathComponent("Orbit.app")
+        try! fm.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+        try! ("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>\(id)</string><key>CFBundleExecutable</key><string>Orbit</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>\(version)</string></dict></plist>").data(using: .utf8)!.write(to: app.appendingPathComponent("Contents/Info.plist"))
+        try! fm.copyItem(atPath: "/usr/bin/true", toPath: app.appendingPathComponent("Contents/MacOS/Orbit").path)
+        _ = ClaudeCLI.run("/usr/bin/codesign", ["--force", "--sign", "-", app.path], timeout: 20)
+        _ = ClaudeCLI.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", app.path, dir.appendingPathComponent("a.zip").path], timeout: 20)
+        return fm.contents(atPath: dir.appendingPathComponent("a.zip").path) ?? Data()
+    }
+    func stage(_ zip: Data, _ sig: Data, _ tag: String) -> URL? {
+        let work = tmp.appendingPathComponent(UUID().uuidString)
+        try! fm.createDirectory(at: work, withIntermediateDirectories: true)
+        return try? Updater.stage(zip: zip, signature: sig, tag: tag, current: "1.0.0", in: work, signer: nil, key: pub)
+    }
+    func sign(_ d: Data) -> Data { try! k.signature(for: d).base64EncodedString().data(using: .utf8)! }
+    let zip = makeZip("2.0.0")
+    check(stage(zip, sign(zip), "v2.0.0") != nil, "a signed update is accepted")
+    check(stage(zip + Data([0]), sign(zip), "v2.0.0") == nil, "a changed download is refused")
+    check(!Updater.genuine(zip, signature: sign(zip)), "another key is refused")
+    check(stage(zip, sign(zip), "v2.1.0") == nil, "a version other than announced is refused")
+    let old = makeZip("0.9.0"), other = makeZip("2.0.0", id: "com.example.other")
+    check(stage(old, sign(old), "v0.9.0") == nil, "an older version is refused")
+    check(stage(other, sign(other), "v2.0.0") == nil, "another app is refused")
+    // The swap, with stand-in folders.
+    let work = tmp.appendingPathComponent("work"), dest = tmp.appendingPathComponent("Installed.app")
+    try! fm.createDirectory(at: work.appendingPathComponent("new/Orbit.app"), withIntermediateDirectories: true)
+    try! fm.createDirectory(at: dest.appendingPathComponent("old"), withIntermediateDirectories: true)
+    try! Updater.startSwap(pid: 999_999, new: work.appendingPathComponent("new/Orbit.app"), dest: dest, work: work, open: false)
+    for _ in 0..<50 where fm.fileExists(atPath: work.path) { usleep(100_000) }
+    check(fm.fileExists(atPath: dest.path) && !fm.fileExists(atPath: dest.appendingPathComponent("old").path) && !fm.fileExists(atPath: work.path), "the new app replaces the old one")
+    try! fm.createDirectory(at: work, withIntermediateDirectories: true)
+    try! fm.createDirectory(at: dest.appendingPathComponent("kept"), withIntermediateDirectories: true)
+    try! Updater.startSwap(pid: 999_999, new: work.appendingPathComponent("missing.app"), dest: dest, work: work, open: false)
+    for _ in 0..<50 where fm.fileExists(atPath: work.path) { usleep(100_000) }
+    check(fm.fileExists(atPath: dest.appendingPathComponent("kept").path), "the old app comes back if the swap fails")
+}
 
 section("Claude error mapping and prompts")
 do {

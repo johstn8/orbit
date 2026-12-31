@@ -776,12 +776,71 @@ function History({ s, done }: { s: PanelState; done: () => void }) {
   );
 }
 
+/** Blue button under the settings button while a new version is available. */
+function UpdateButton({ s }: { s: PanelState }) {
+  const [asking, setAsking] = useState(false);
+  const u = s.update;
+  if (!u?.available || u.dismissed) return null;
+  return (
+    <div className="update-bar">
+      {asking && u.phase !== "updating" ? <UpdateQuestion s={s} close={() => setAsking(false)} /> : (
+        <div className="update-pill">
+          <button className="update-main" disabled={u.phase === "updating"} onClick={() => setAsking(true)}>{u.phase === "updating" ? "Updating…" : "Update available"}</button>
+          {u.phase !== "updating" && <button className="update-x" title="Hide update" onClick={() => send({ type: "update", action: "dismiss" })}>{I.xmark}</button>}
+        </div>
+      )}
+      {u.error && !asking && <div className="update-error">{u.error}</div>}
+    </div>
+  );
+}
+
+function UpdateQuestion({ s, close }: { s: PanelState; close: () => void }) {
+  return (
+    <div className="update-card">
+      <div className="row-title">Update to {s.update!.available}?</div>
+      <div className="row-sub">
+        Orbit restarts and {mode === "page" ? "this page reloads, so text you typed into it can be lost" : "the sidebar reloads"}. Other open pages need a reload to use Orbit again.
+        {s.update!.busy && " Running chats stop."}
+      </div>
+      <div className="update-actions">
+        <button className="btn small secondary" onClick={close}>Cancel</button>
+        <button className="btn small update-go" onClick={() => { close(); send({ type: "update", action: "install" }); }}>Update</button>
+      </div>
+    </div>
+  );
+}
+
+function UpdateRow({ s }: { s: PanelState }) {
+  const [asking, setAsking] = useState(false);
+  const u = s.update;
+  if (!u) return null;
+  return (
+    <section className="group">
+      <h3>Updates</h3>
+      {asking && u.available && u.phase !== "updating" ? <UpdateQuestion s={s} close={() => setAsking(false)} /> : (
+        <div className="group-box">
+          <div className="row">
+            <div className="row-text">
+              <div className="row-title">{u.available ? `Orbit ${u.available} is available` : `Orbit ${u.current}`}</div>
+              <div className="row-sub">{u.error || (u.available ? `You have ${u.current}.` : u.checkedAt ? "Up to date" : "Updates come from GitHub.")}</div>
+            </div>
+            {u.available
+              ? <button className="btn small update-go" disabled={u.phase !== "idle"} onClick={() => setAsking(true)}>{u.phase === "updating" ? "Updating…" : "Update…"}</button>
+              : <button className="btn small secondary" disabled={u.phase !== "idle"} onClick={() => send({ type: "update", action: "check" })}>{u.phase === "checking" ? "Checking…" : "Check"}</button>}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function SettingsView({ s }: { s: PanelState }) {
   const claude = s.providers.find((p) => p.id === "claude");
   const gpt = s.providers.find((p) => p.id === "chatgpt");
   const acct = (p?: ProviderStatus) => (p ? (p.available ? p.account || "Connected" : p.detail || "Not connected") : "Checking…");
   return (
     <div className="scroll-view">
+      <UpdateRow s={s} />
       <section className="group">
         <h3>Accounts</h3>
         <div className="group-box">
@@ -906,6 +965,7 @@ function App() {
   return (
     <div className={`app mode-${mode}`}>
       <Header s={s} view={view} setView={setView} />
+      {view !== "settings" && <UpdateButton s={s} />}
       {view === "history" ? <History s={s} done={() => setView("chat")} /> : view === "settings" ? <SettingsView s={s} /> : (
         <>
           <Chat s={s} />

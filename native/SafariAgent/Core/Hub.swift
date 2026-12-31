@@ -318,6 +318,10 @@ final class Hub {
         for d in drivers() { d.send(msg) }
     }
 
+    func updateChanged() {
+        queue.async { self.broadcastAll(["type": "update", "update": Updater.shared.json()]) }
+    }
+
     private func sendConversations() {
         for i in instances.values {
             i.client.send(["type": "conversations", "conversations": conversationList(for: i.profileId)])
@@ -473,6 +477,17 @@ final class Hub {
             requestApproval(profileId: owner, conversationId: p["conversationId"] as? String ?? "", tool: p["tool"] as? String ?? "", summary: p["summary"] as? String ?? "", reason: p["reason"] as? String ?? "", code: p["code"] as? String) { ok in
                 reply(.success(["allow": ok]))
             }
+        case "update.get":
+            reply(.success(Updater.shared.json()))
+        case "update.check":
+            Updater.shared.check { [weak self] in self?.queue.async { reply(.success(Updater.shared.json())) } }
+        case "update.dismiss":
+            Updater.shared.dismiss()
+            reply(.success(Updater.shared.json()))
+        case "update.install":
+            // Only from the sidebar, where the user confirms it. The AI has no tool for this.
+            guard c.role == "extension" else { return reply(.failure(AgentError("forbidden", "Not allowed."))) }
+            Updater.shared.install { [weak self] e in self?.queue.async { reply(e.map { .failure($0) } ?? .success(["ok": true])) } }
         case "notice.tab_closed":
             guard c.role == "extension", let profile else { return reply(.success(["shown": false])) }
             let conv = p["conversationId"] as? String ?? ""
