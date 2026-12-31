@@ -38,6 +38,12 @@ for c in Debug Release; do
   "$LSREGISTER" -u "$ROOT/build/DerivedData/Build/Products/$c/Orbit.app" >/dev/null 2>&1 || true
   "$LSREGISTER" -u "$ROOT/build/DerivedData/Build/Products/$c/Safari Agent.app" >/dev/null 2>&1 || true
 done
+# iCloud Drive can leave old duplicates of the build ("Orbit 2.app"). macOS registers their
+# extension too, and Safari then fails to reach Orbit ("Other version in use").
+for dup in "$ROOT/build/"Orbit\ *.app(N/); do
+  pluginkit -r "$dup/Contents/PlugIns/SafariAgentExtension.appex" >/dev/null 2>&1 || true
+  "$LSREGISTER" -u "$dup" >/dev/null 2>&1 || true
+done
 "$LSREGISTER" -f "$DEST/Orbit.app"
 if [ "$START" = 1 ]; then open "$DEST/Orbit.app" --args --background; fi
 echo "Installed: $DEST/Orbit.app"

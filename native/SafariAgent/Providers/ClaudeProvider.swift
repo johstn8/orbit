@@ -44,7 +44,7 @@ enum ClaudeCLI {
 
     struct RunResult { let status: Int32; let stdout: String; let stderr: String }
 
-    static func run(_ exe: String, _ args: [String], timeout: TimeInterval, env: [String: String]? = cleanEnvironment(), cwd: URL? = nil) -> RunResult? {
+    static func run(_ exe: String, _ args: [String], timeout: TimeInterval, env: [String: String]? = cleanEnvironment(), cwd: URL? = nil, input: String? = nil) -> RunResult? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exe)
         p.arguments = args
@@ -54,6 +54,13 @@ enum ClaudeCLI {
         p.standardOutput = out
         p.standardError = err
         p.standardInput = FileHandle.nullDevice
+        if let input {
+            // Short input only: it has to fit into the pipe before the program reads it.
+            let pipe = Pipe()
+            pipe.fileHandleForWriting.write(Data(input.utf8))
+            try? pipe.fileHandleForWriting.close()
+            p.standardInput = pipe
+        }
         do { try p.run() } catch { return nil }
         let deadline = Date().addingTimeInterval(timeout)
         var outData = Data(), errData = Data()
@@ -114,6 +121,20 @@ enum ClaudeCLI {
         let logged = obj["loggedIn"] as? Bool ?? false
         let email = (obj["email"] as? String) ?? (obj["account"] as? JSONObject)?["email"] as? String
         return AuthStatus(installed: true, loggedIn: logged, method: obj["authMethod"] as? String, email: email, version: version)
+    }
+
+    /// The models Claude Code offers right now. It answers this start-up request itself:
+    /// no prompt is sent and nothing counts against the plan.
+    static func models() -> ModelList? {
+        guard let exe = locate() else { return nil }
+        Paths.ensure(Paths.claudeWorkdir)
+        let request = #"{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}"# + "\n"
+        let args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", "", "--setting-sources", ""]
+        guard let r = run(exe, args, timeout: 20, cwd: Paths.claudeWorkdir, input: request) else { return nil }
+        for line in r.stdout.split(separator: "\n") {
+            if let m = JSON.parse(String(line)), let list = ModelList(reply: m) { return list }
+        }
+        return nil
     }
 
     /// Opens Terminal running `claude auth login` (the CLI's normal browser-based sign-in).
@@ -338,6 +359,36 @@ final class ClaudeSession {
     }
 }
 
+/// Claude Code's current models: the newest of each family. Their ids are its aliases
+/// ("opus"), so a chosen family moves on to the next version by itself.
+struct ModelList {
+    var models: [JSONObject]
+    var defaultId: String
+
+    /// Until Claude Code has answered.
+    static let fallback = ModelList(models: [
+        ["id": "opus", "name": "Opus", "description": "For complex work and everyday tasks"],
+        ["id": "sonnet", "name": "Sonnet", "description": "Most efficient for simpler tasks"],
+        ["id": "fable", "name": "Fable", "description": "For your toughest challenges"],
+        ["id": "haiku", "name": "Haiku", "description": "Fastest for quick answers"],
+    ], defaultId: "opus")
+
+    init(models: [JSONObject], defaultId: String) { self.models = models; self.defaultId = defaultId }
+
+    /// From the reply to `initialize`. Older versions are marked "overflow" and left out.
+    init?(reply: JSONObject) {
+        guard let all = ((reply["response"] as? JSONObject)?["response"] as? JSONObject)?["models"] as? [JSONObject] else { return nil }
+        let current = all.filter { $0["overflow"] as? Bool != true && $0["value"] as? String != "default" }
+        models = current.compactMap { m in
+            guard let id = m["value"] as? String, !id.isEmpty, let name = m["displayName"] as? String, !name.isEmpty else { return nil }
+            return ["id": id, "name": name, "description": m["description"] as? String ?? ""]
+        }
+        guard let first = models.first?["id"] as? String else { return nil }
+        let standard = all.first { $0["value"] as? String == "default" }?["resolvedModel"] as? String
+        defaultId = current.first { standard != nil && $0["resolvedModel"] as? String == standard }?["value"] as? String ?? first
+    }
+}
+
 final class ClaudeProvider: Provider {
     let id = "claude"
     private weak var hub: Hub?
@@ -346,12 +397,19 @@ final class ClaudeProvider: Provider {
     private var cachedAt = Date.distantPast
     private let statusQueue = DispatchQueue(label: "dev.local.SafariAgent.claude-status")
 
-    static let models: [JSONObject] = [
-        ["id": "claude-opus-5-5", "name": "Opus 5.5", "description": "For complex work and everyday tasks"],
-        ["id": "claude-fable-5-2", "name": "Fable 5.2", "description": "For your hardest challenges"],
-        ["id": "claude-sonnet-5-5", "name": "Sonnet 5.5", "description": "Most efficient for simpler tasks"],
-        ["id": "claude-haiku-5-5", "name": "Haiku 5.5", "description": "Fastest for quick answers"],
-    ]
+    /// Last model list and when and for which CLI version it was asked (status queue only).
+    private var modelList: ModelList?
+    private var modelsAskedAt = Date.distantPast
+    private var modelsVersion: String?
+
+    /// Asked again every 6 hours, after a Claude Code update, and on an explicit refresh.
+    private func currentModels(version: String?, refresh: Bool) -> ModelList {
+        if refresh || modelList == nil || version != modelsVersion || Date().timeIntervalSince(modelsAskedAt) > 6 * 3600 {
+            if let list = ClaudeCLI.models() { modelList = list; modelsVersion = version; modelsAskedAt = Date() }
+        }
+        return modelList ?? .fallback
+    }
+
     static let efforts: [JSONObject] = [
         ["id": "low", "name": "Low"], ["id": "medium", "name": "Medium"], ["id": "high", "name": "High"], ["id": "max", "name": "Max"],
     ]
@@ -367,7 +425,11 @@ final class ClaudeProvider: Provider {
         if !refresh, let c = cachedStatus, Date().timeIntervalSince(cachedAt) < Self.statusMaxAge(c) { return completion(c) }
         statusQueue.async {
             let a = ClaudeCLI.authStatus()
-            var s: JSONObject = ["id": "claude", "name": "Claude", "models": ClaudeProvider.models, "defaultModel": "claude-opus-5-5", "efforts": ClaudeProvider.efforts, "defaultEffort": "medium"]
+            var s: JSONObject = ["id": "claude", "name": "Claude", "efforts": ClaudeProvider.efforts, "defaultEffort": "medium"]
+            let usable = a.loggedIn && a.error == nil && a.method.map { $0 == "claude.ai" } ?? true
+            let list = usable ? self.currentModels(version: a.version, refresh: refresh) : (self.modelList ?? .fallback)
+            s["models"] = list.models
+            s["defaultModel"] = list.defaultId
             if !a.installed {
                 s["available"] = false; s["state"] = "not_installed"; s["detail"] = a.error
             } else if let err = a.error {

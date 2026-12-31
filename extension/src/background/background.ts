@@ -1,5 +1,6 @@
 // Background script of one Safari profile's extension instance: the hub between
 // the panel UI, the page content scripts and the native Orbit app.
+import { chosenModel } from "../shared/models";
 import { TOOLS } from "../shared/tools";
 import {
   DEFAULT_SETTINGS, type ApprovalRequest, type ChatEvent, type Conversation, type PanelState, type PanelToBackground,
@@ -947,7 +948,7 @@ function pickProvider(): { provider: string; model?: string; effort?: string } |
   const chosen = avail.find((p) => p.id === state.settings.provider) || avail[0];
   if (!chosen) return null;
   const saved = state.settings.models[chosen.id];
-  const model = saved && chosen.models.some((m) => m.id === saved) ? saved : chosen.defaultModel;
+  const model = chosenModel(chosen, saved)?.id;
   const savedEffort = state.settings.effort[chosen.id];
   const effort = savedEffort && chosen.efforts?.some((e) => e.id === savedEffort) ? savedEffort : chosen.defaultEffort;
   return { provider: chosen.id, model, effort };

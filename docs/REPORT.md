@@ -147,6 +147,12 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.39: Newest Claude models by themselves, old duplicates of Orbit
+
+- Models: Orbit asks Claude Code for its current models (the `initialize` request; no prompt, about 0.9 s) instead of using a fixed list. It asks at start, after a Claude Code update, on an explicit refresh and otherwise every 6 hours. The newest model of each family is offered. The choice is stored as the family (`opus`), so it moves on to new versions; earlier choices such as `claude-opus-5-5` are mapped to their family.
+- "Safari could not reach the Orbit app extension": iCloud Drive had left `build/Orbit 2.app` (1.0.0) and `build/Orbit 3.app` (1.1.32); macOS registered their extensions as well, and Safari failed with "Other version in use", about 100 times a minute. Both copies were unregistered and moved to the Trash. `install.sh` now unregisters such duplicates.
+- Tests: TypeScript 79/79 (4 new), Swift 157/157 (4 new). No chat was sent with the new model ids.
+
 ## 1.1.38: No extra window in full screen
 
 - With a Safari window in full screen (seen with a YouTube video), Accessibility reported Safari's only window here as `AXDialog` (with AXFullScreen true), so Orbit's Dock watcher believed Safari had no window. Whenever Safari became active (⌘Tab, clicking back), it opened a new profile window, which went into full screen as a single tab. Windows in full screen, and any real-sized Safari window the window server shows on this Space, now count as windows.

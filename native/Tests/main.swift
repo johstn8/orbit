@@ -134,6 +134,17 @@ do {
     check(SafariAX.hasWindow(ax: [], onScreen: [CGSize(width: 1470, height: 923)]), "a real-sized on-screen window counts")
     check(!SafariAX.hasWindow(ax: [("AXDialog", false)], onScreen: [CGSize(width: 1470, height: 33)]), "no window: a dialog and a thin strip don't count")
     check(SafariController.launchWithoutWindowEvent().eventClass == 0x6173_6372 && SafariController.launchWithoutWindowEvent().eventID == 0x6E6F_6F70, "Safari is started with the launch event, not open")
+    let modelReply: JSONObject = ["type": "control_response", "response": ["response": ["models": [
+        ["value": "default", "resolvedModel": "claude-sonnet-9", "displayName": "Default"],
+        ["value": "opus", "resolvedModel": "claude-opus-9", "displayName": "Opus 9"],
+        ["value": "sonnet", "resolvedModel": "claude-sonnet-9", "displayName": "Sonnet 9"],
+        ["value": "claude-opus-8", "resolvedModel": "claude-opus-8", "displayName": "Opus 8", "overflow": true],
+    ]]]]
+    let parsedModels = ModelList(reply: modelReply)
+    check(parsedModels?.models.compactMap { $0["name"] as? String } == ["Opus 9", "Sonnet 9"], "only the newest model of each family is offered")
+    check(parsedModels?.defaultId == "sonnet", "Claude Code's default model is the default")
+    check(ModelList(reply: ["type": "system"]) == nil, "other output isn't taken for a model list")
+    check(ClaudeCLI.run("/bin/cat", [], timeout: 5, input: "hi")?.stdout == "hi", "input reaches the program")
     check(ClaudeProvider.statusMaxAge(["available": true]) == 900 && ClaudeProvider.statusMaxAge(["available": false]) == 60, "signed-in status is asked rarely, signed-out soon again")
     check(ClaudeProvider.mapError(result: nil, subtype: "error_max_turns", stderr: "").code == "max_turns", "max turns mapped")
     let msg = Prompts.userMessage(text: "Summarize", context: ["tabId": 5, "url": "https://a.test", "title": "A", "selection": "picked"])

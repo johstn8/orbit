@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ApprovalMode, Block, ComputerAccess, OutgoingAttachment, PanelState, PanelToBackground, ProviderId, ProviderStatus, TabPanelState, TabScope, UIMessage } from "../shared/protocol";
+import { chosenModel } from "../shared/models";
 import { renderMarkdown } from "./markdown";
 import { classifyFile, MAX_FILES, MAX_TOTAL } from "./files";
 import "./panel.css";
@@ -152,7 +153,7 @@ function currentProvider(s: PanelState): ProviderStatus | undefined {
 function currentModel(s: PanelState, p?: ProviderStatus) {
   if (!p) return undefined;
   const id = s.settings.models[p.id];
-  return p.models.find((m) => m.id === id) || p.models.find((m) => m.id === p.defaultModel) || p.models[0];
+  return chosenModel(p, id);
 }
 function currentEffort(s: PanelState, p?: ProviderStatus) {
   if (!p?.efforts?.length) return undefined;
