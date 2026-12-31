@@ -147,6 +147,11 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.41: The draft stays when Settings or History opens
+
+- Opening Settings or History removed the text field, and it came back empty. It now stays in place, hidden, so the draft, attached files and "Selected text" are kept.
+- Tests: TypeScript 86/86 (1 new, which mounts the real panel and switches views), Swift 160/160.
+
 ## 1.1.40: JavaScript on pages (opt-in)
 
 - New tool `run_javascript`: runs code in the page's own world and returns the value, errors and what is logged to the console meanwhile. Earlier console output isn't available.

@@ -528,7 +528,8 @@ function ApprovalPill({ s }: { s: PanelState }) {
 
 // ---------- composer ----------
 
-function Composer({ s }: { s: PanelState }) {
+/** Stays mounted (hidden) in History and Settings, so the draft and attached files are kept. */
+function Composer({ s, active }: { s: PanelState; active: boolean }) {
   const [text, setText] = useState(tabHandover?.draft || "");
   const [withSel, setWithSel] = useState(false); // only highlighted text, off by default
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -539,10 +540,12 @@ function Composer({ s }: { s: PanelState }) {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 200) + "px";
-  }, [text]);
+  }, [text, active]);
   // Focus only when the user opened the panel, or the panel of the previous page had focus.
   useEffect(() => {
-    if (openedByUser || tabHandover?.restoreFocus) ta.current?.focus();
+    if (active && (openedByUser || tabHandover?.restoreFocus)) ta.current?.focus();
+  }, [active]);
+  useEffect(() => {
     const l = (t: TabPanelState) => {
       if (t.draft) setText((cur) => cur || t.draft);
       if (t.restoreFocus) ta.current?.focus();
@@ -560,7 +563,7 @@ function Composer({ s }: { s: PanelState }) {
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   // ⌘U opens the file picker (as in the Claude and ChatGPT apps), wherever the sidebar has focus.
-  const canAttach = !s.running && files.length < MAX_FILES;
+  const canAttach = active && !s.running && files.length < MAX_FILES;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.key.toLowerCase() !== "u" || e.isComposing) return;
@@ -599,7 +602,7 @@ function Composer({ s }: { s: PanelState }) {
   const loading = s.connection === "connecting" || (s.connection === "connected" && s.providers.length === 0);
   const placeholder = loading ? "Connecting…" : !ready ? "Sign in to Claude or ChatGPT in Settings" : p?.id === "chatgpt" ? "Ask ChatGPT about this page" : "How can I help with this page?";
   return (
-    <div className="composer">
+    <div className="composer" style={active ? undefined : { display: "none" }}>
       <div className={`composer-box ${dragging ? "drop" : ""}`} onClick={(e) => { if (e.target === e.currentTarget) ta.current?.focus(); }}
         onDragOver={(e) => { if (e.dataTransfer?.types?.includes("Files")) { e.preventDefault(); setDragging(true); } }}
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }}
@@ -907,9 +910,9 @@ function App() {
         <>
           <Chat s={s} />
           <Approvals s={s} />
-          <Composer s={s} />
         </>
       )}
+      <Composer s={s} active={view === "chat"} />
     </div>
   );
 }
