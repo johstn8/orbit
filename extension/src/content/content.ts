@@ -3,6 +3,7 @@
 // intercepts link clicks that routing rules send to another Safari profile, and
 // executes DOM tools on request from the background script. It never runs
 // page-supplied code.
+import { createLeaveGuard } from "./leaveguard";
 import {
   ToolError, buildTree, findElements, pageText, getSelectionText, resolveRef, describeElement, clickElement, clickAt,
   typeInto, setFormValue, pressKey, keySubmitsForm, scrollPage, PANEL_HOST_TAG, INDICATOR_ID, refFor, controlFor, attachFile, fileInputFor,
@@ -428,6 +429,9 @@ function main() {
     writePush();
   };
 
+  // ---------------- warning before closing a tab a chat works in ----------------
+  const leaveGuard = createLeaveGuard(() => extensionAlive(), () => { try { browser.runtime.sendMessage({ kind: "leave_asked" }).catch(() => {}); } catch { /* orphaned */ } });
+
   // ---------------- agent activity indicator ----------------
   let indicator: HTMLElement | null = null;
   const setIndicator = (active: boolean) => {
@@ -619,6 +623,7 @@ function main() {
           // Synthesized input focuses page elements; if the user was typing in the
           // composer, give keyboard focus back so keystrokes don't land in the page.
           const hadFocus = !!panelHost && document.activeElement === panelHost;
+          if (["click", "type_text", "press_key", "form_input"].includes(msg.name)) leaveGuard.allow(4000);
           try {
             const text = runTool(msg.name, msg.args || {});
             return { ok: true, text, ...pageInfo() };
@@ -662,6 +667,12 @@ function main() {
           return { ok: true, open: wanted };
         case "indicator":
           setIndicator(!!msg.active);
+          return { ok: true };
+        case "guard":
+          leaveGuard.set(!!msg.on);
+          return { ok: true, url: location.href };
+        case "allow_leave":
+          leaveGuard.allow(Math.min(40000, Number(msg.ms) || 5000));
           return { ok: true };
         case "route_notice":
           showRouteNotice(String(msg.text || ""), msg.url, msg.tone);
@@ -716,6 +727,7 @@ function main() {
     hostGuard?.disconnect();
     hidePanel();
     setIndicator(false);
+    leaveGuard.set(false);
   };
 
   // Announce ourselves: wakes the background (which reconnects to the Orbit
@@ -754,6 +766,7 @@ function main() {
       }
       else if (!r.panelOpen && wanted) hidePanel();
       setIndicator(!!r.agentActive);
+      leaveGuard.set(!!r.guard);
     }).catch(() => { /* background busy or restarting: keep what is shown */ });
   };
   const onVisible = () => { if (document.visibilityState === "visible") { refreshLayout(); sync(); } };

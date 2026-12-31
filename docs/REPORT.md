@@ -147,6 +147,12 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.42: Warning before closing a tab a chat works in
+
+- While a chat works in a tab, closing the tab makes Safari ask whether to leave the page. Links, forms and the agent's own steps are let through for a few seconds; reloading or typing another address asks too.
+- Extensions can't stop a tab from closing, and WebKit only asks if the user has clicked or typed in the page (measured with a WKWebView test program). If the tab closes without the question, Orbit shows a notice with "Reopen Tab", which opens the page and its chat again. Only http(s) addresses are offered.
+- Not tried in Safari itself with a running chat (that would send a prompt).
+
 ## 1.1.41: The draft stays when Settings or History opens
 
 - Opening Settings or History removed the text field, and it came back empty. It now stays in place, hidden, so the draft, attached files and "Selected text" are kept.

@@ -473,6 +473,13 @@ final class Hub {
             requestApproval(profileId: owner, conversationId: p["conversationId"] as? String ?? "", tool: p["tool"] as? String ?? "", summary: p["summary"] as? String ?? "", reason: p["reason"] as? String ?? "", code: p["code"] as? String) { ok in
                 reply(.success(["allow": ok]))
             }
+        case "notice.tab_closed":
+            guard c.role == "extension", let profile, let conv = p["conversationId"] as? String, let run = runs[conv], !run.cancelled, run.profileId == profile else {
+                return reply(.success(["shown": false]))
+            }
+            let notice = OrbitNotice.tabClosed(profile: profile, conversation: conv, url: p["url"] as? String)
+            DispatchQueue.main.async { AppDelegate.shared?.notify(notice) }
+            reply(.success(["shown": true]))
         case "profiles.list":
             let s = SettingsStore.shared.current
             reply(.success(["profileId": profile as Any, "profiles": s.orderedProfiles.map { ["id": $0.id, "name": $0.name, "symbol": $0.symbol, "color": $0.color, "connected": instances[$0.id] != nil] }]))

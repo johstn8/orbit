@@ -13,6 +13,7 @@ import { RoutingEngine } from "./routing";
 import { SessionSync } from "./sessions";
 import { CookieBudget } from "./cookiebudget";
 import { runInPage } from "./runjs";
+import { CloseGuard } from "./closeguard";
 
 declare const browser: any;
 
@@ -91,6 +92,17 @@ async function restoreSlot(key: number) {
 }
 const agentTabs = new Map<string, { tabId?: number; windowId?: number }>();
 const indicatorTabs = new Set<number>();
+const closeGuard = new CloseGuard({
+  working: () => {
+    const m = new Map<number, string>();
+    for (const c of runningConvs) { const t = agentTabs.get(c)?.tabId; if (t !== undefined) m.set(t, c); }
+    return m;
+  },
+  send: (tabId, on) => tabRpc(tabId, { kind: "guard", on }, false),
+  closed: (conversationId, url) => { helper.request("notice.tab_closed", { conversationId, url }).catch(() => {}); },
+});
+// A chat can think for minutes without any event: keep the page's question alive meanwhile.
+setInterval(() => { if (runningConvs.size) closeGuard.update(); }, 60_000);
 const approvalResolvers = new Map<string, (ok: boolean) => void>();
 const ports = new Set<any>();
 let detachedWindowId: number | null = null;
@@ -188,6 +200,7 @@ function broadcast(immediate = false) {
     }
     // The focus hand-over is delivered once, to the panel of the new page.
     for (const t of delivered) t.restoreFocus = false;
+    closeGuard.update();
   };
   if (immediate) {
     clearTimeout(broadcastTimer);
@@ -233,6 +246,10 @@ const executor = new ToolExecutor({
   lastFocusedWindow: () => lastFocusedWindowId,
   panelGeometry: async (tabId) => tabRpc(tabId, { kind: "panel_geometry" }, false).catch(() => null),
   beforeNavigation: () => routing.pauseBriefly(2500),
+  allowLeave: async (tabId, ms, closing) => {
+    if (closing) closeGuard.expect(tabId);
+    if (closeGuard.has(tabId)) await Promise.race([tabRpc(tabId, { kind: "allow_leave", ms }, false).catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
+  },
   request: (m, p, t) => helper.request(m, p, t),
   setAgentTab: (id, tabId, windowId) => {
     const prev = agentTabs.get(id)?.tabId;
@@ -358,6 +375,25 @@ async function handleCall(msg: any): Promise<any> {
     case "approval": {
       const ok = await requestApproval(String(p.conversationId || ""), String(p.tool || ""), String(p.summary || ""), String(p.reason || ""), undefined, undefined, p.code ? String(p.code) : undefined);
       return { allow: ok };
+    }
+    case "reopen_tab": {
+      // "Reopen Tab" in the notice after a tab was closed while its chat works on.
+      const conv = String(p.conversationId || ""), url = String(p.url || "");
+      if (!/^https?:/i.test(url)) throw new Error("Not a web address.");
+      routing.pauseBriefly(2500);
+      const tab = await browser.tabs.create({ url, active: true });
+      await browser.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      agentTabs.set(conv, { tabId: tab.id, windowId: tab.windowId });
+      allowTab(conv, tab.id);
+      tabStore.set({ agentTabs: Object.fromEntries(agentTabs) }).catch(() => {});
+      savedSlotConvs[String(tab.id)] = conv;
+      await restoreSlot(tab.id);
+      saveSlots();
+      panelTabs.add(tab.id);
+      savePanelTabs();
+      showPanelIn(tab).catch(() => {});
+      broadcast();
+      return { ok: true };
     }
     case "open_url": {
       const url = String(p.url || "");
@@ -789,6 +825,7 @@ async function setPanelInTab(tab: any, open: boolean) {
 }
 
 browser.tabs.onRemoved.addListener((tabId: number) => {
+  closeGuard.removed(tabId);
   if (panelTabs.delete(tabId)) savePanelTabs();
   tabPanel.delete(tabId);
   slots.delete(tabId);
@@ -863,9 +900,14 @@ browser.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (r: 
           mode: state.sidePanelMode,
           width: state.settings.panelWidth,
           agentActive: tabId !== undefined && indicatorTabs.has(tabId),
+          guard: tabId !== undefined && closeGuard.loaded(tabId, sender?.tab?.url),
         });
       });
       return true;
+    case "leave_asked":
+      // Safari asks the user about closing: no notice on top if they go ahead.
+      if (tabId !== undefined) closeGuard.expect(tabId);
+      return;
     case "fetch_css": {
       // A cross-origin stylesheet of the page whose rules the content script can't read
       // (no CORS): fetched without cookies so its width queries can follow the sidebar.

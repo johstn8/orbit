@@ -134,6 +134,8 @@ do {
     check(SafariAX.hasWindow(ax: [], onScreen: [CGSize(width: 1470, height: 923)]), "a real-sized on-screen window counts")
     check(!SafariAX.hasWindow(ax: [("AXDialog", false)], onScreen: [CGSize(width: 1470, height: 33)]), "no window: a dialog and a thin strip don't count")
     check(SafariController.launchWithoutWindowEvent().eventClass == 0x6173_6372 && SafariController.launchWithoutWindowEvent().eventID == 0x6E6F_6F70, "Safari is started with the launch event, not open")
+    check(OrbitNotice.tabClosed(profile: "p", conversation: "c", url: "https://example.com/a").action != nil, "a closed web tab can be reopened")
+    check(OrbitNotice.tabClosed(profile: "p", conversation: "c", url: "file:///etc/hosts").action == nil && OrbitNotice.tabClosed(profile: "p", conversation: "c", url: nil).action == nil, "only web addresses are offered to reopen")
     let jsTools: [JSONObject] = [["name": "read_page"], ["name": "run_javascript"]]
     var jsAccess = AgentSettings()
     check(Hub.offered(jsTools, jsAccess).count == 1, "JavaScript isn't offered unless the user allowed it")

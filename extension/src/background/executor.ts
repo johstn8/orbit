@@ -32,6 +32,8 @@ export interface ExecutorHost {
   agentTab(conversationId: string): { tabId?: number; windowId?: number };
   setAgentTab(conversationId: string, tabId: number, windowId?: number): void;
   setIndicator(tabId: number | undefined, active: boolean): void;
+  /** The agent is about to leave (or close) this tab's page: Safari must not ask the user. */
+  allowLeave(tabId: number, ms?: number, closing?: boolean): Promise<void>;
   /** Request to the Orbit app (PDF text, images and saving use PDFKit there). */
   request(method: string, params: any, timeoutMs?: number): Promise<any>;
 }
@@ -355,6 +357,7 @@ export class ToolExecutor {
         const tab = await this.resolveTab(conversationId, args.tabId);
         const raw = String(args.url || "").trim();
         await this.approve(conversationId, "navigate", `Go to ${raw}`, this.guard(genericActionNeedsApproval(mode, "navigate"), !["back", "forward", "reload"].includes(raw)), hostOf(tab.url));
+        await this.host.allowLeave(tab.id);
         if (["back", "forward", "reload"].includes(raw)) {
           if (raw === "reload") await browser.tabs.reload(tab.id);
           else if (raw === "back" && browser.tabs.goBack) await browser.tabs.goBack(tab.id);
@@ -411,6 +414,7 @@ export class ToolExecutor {
         }
         await this.checkScope(conversationId, tab);
         await this.approve(conversationId, "close_tab", `Close tab “${tab.title || id}”`, genericActionNeedsApproval(mode, "close_tab"), hostOf(tab.url));
+        await this.host.allowLeave(id, 5000, true);
         await browser.tabs.remove(id);
         return { result: text(`Closed tab ${id}.`), summary: `Closed “${(tab.title || String(id)).slice(0, 40)}”` };
       }
@@ -498,6 +502,7 @@ export class ToolExecutor {
         if (now?.url !== tab.url) throw new ToolFailure("The page changed while waiting for approval, so the code was not run. Check the page and ask again.");
         const timeout = Math.max(1, Math.min(30, Number(args.timeout_seconds) || 10)) * 1000;
         const cookies: any[] = await browser.cookies.getAll({ url: tab.url }).catch(() => []);
+        await this.host.allowLeave(tab.id, timeout + 5000);
         let r: Awaited<ReturnType<typeof runInPage>>;
         try {
           r = await Promise.race([runInPage(tab.id, code, timeout), sleep(timeout + 5000).then(() => null)]);

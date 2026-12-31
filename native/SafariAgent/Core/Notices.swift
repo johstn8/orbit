@@ -27,12 +27,15 @@ struct OrbitNotice {
         case privacy(String)
         case safariExtensions
         case orbitSettings(String)
+        /// Open a tab again that was closed while its chat was working.
+        case reopenTab(profile: String, conversation: String, url: String)
 
         var label: String {
             switch self {
             case .privacy: "Open System Settings"
             case .safariExtensions: "Open Safari Settings"
             case .orbitSettings: "Open Orbit Settings"
+            case .reopenTab: "Reopen Tab"
             }
         }
 
@@ -42,8 +45,19 @@ struct OrbitNotice {
             case .privacy(let anchor): NSWorkspace.shared.open(Permissions.settingsURL(anchor))
             case .safariExtensions: SFSafariApplication.showPreferencesForExtension(withIdentifier: extensionBundleIdentifier) { _ in }
             case .orbitSettings(let section): AppDelegate.shared?.openSettings(section: section)
+            case .reopenTab(let profile, let conversation, let url):
+                Hub.shared.queue.async {
+                    Hub.shared.callInstance(profile, "reopen_tab", ["conversationId": conversation, "url": url]) { _ in }
+                }
             }
         }
+    }
+
+    static func tabClosed(profile: String, conversation: String, url: String?) -> OrbitNotice {
+        let web = url.flatMap { $0.count < 8000 && ($0.lowercased().hasPrefix("https://") || $0.lowercased().hasPrefix("http://")) ? $0 : nil }
+        return OrbitNotice(title: "Orbit was still working in that tab",
+                           body: web == nil ? "The tab you closed belongs to a chat that hasn't finished." : "The tab you closed belongs to a chat that hasn't finished. Reopen it so the chat can go on.",
+                           action: web.map { .reopenTab(profile: profile, conversation: conversation, url: $0) })
     }
 
     static func accessibility(_ purpose: String) -> OrbitNotice {
