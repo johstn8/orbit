@@ -12,6 +12,7 @@ import { tabRpc } from "./tabrpc";
 import { RoutingEngine } from "./routing";
 import { SessionSync } from "./sessions";
 import { CookieBudget } from "./cookiebudget";
+import { runInPage } from "./runjs";
 
 declare const browser: any;
 
@@ -29,7 +30,7 @@ const state: PanelState = {
   settings: { ...DEFAULT_SETTINGS },
   context: null,
   sidePanelMode: "page",
-  agent: { computerAccess: "none", folders: [], allowCommands: false },
+  agent: { computerAccess: "none", folders: [], allowCommands: false, allowJavaScript: false },
 };
 
 // Tabs in which the user opened the sidebar (per tab, like Safari's own sidebar is per window).
@@ -290,7 +291,7 @@ function setProviders(list: any[]) {
   if (list?.length && !list.some((p: any) => p.state === "checking")) browser.storage.local.set({ providersCache: list }).catch(() => {});
 }
 function setAgentAccess(a: any) {
-  state.agent = { computerAccess: a.computerAccess || "none", folders: a.folders || [], allowCommands: !!a.allowCommands };
+  state.agent = { computerAccess: a.computerAccess || "none", folders: a.folders || [], allowCommands: !!a.allowCommands, allowJavaScript: !!a.allowJavaScript };
   browser.storage.local.set({ agentAccess: state.agent }).catch(() => {});
 }
 
@@ -355,7 +356,7 @@ async function handleCall(msg: any): Promise<any> {
   const p = msg.params || {};
   switch (msg.method) {
     case "approval": {
-      const ok = await requestApproval(String(p.conversationId || ""), String(p.tool || ""), String(p.summary || ""), String(p.reason || ""));
+      const ok = await requestApproval(String(p.conversationId || ""), String(p.tool || ""), String(p.summary || ""), String(p.reason || ""), undefined, undefined, p.code ? String(p.code) : undefined);
       return { allow: ok };
     }
     case "open_url": {
@@ -443,6 +444,25 @@ async function handleCall(msg: any): Promise<any> {
       if (p.newConversation) await handlePanelMessage({ type: "new_conversation" }, {});
       await handlePanelMessage({ type: "settings", settings: p.settings || {} }, {});
       return { ok: true };
+    case "debug_js": {
+      // Test driver: fixed harmless code on a local test page in a background tab of our own.
+      const url = `http://127.0.0.1:${Number(p.port)}/${String(p.page || "").replace(/\W/g, "")}`;
+      const win = (await browser.windows.getAll({ windowTypes: ["normal"] }))[0];
+      if (!win) return { skipped: "this profile has no window" };
+      let tab = await browser.tabs.create({ url, active: false, windowId: win.id });
+      try {
+        // Safari can give a new tab its final id a moment later: look it up by address.
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => setTimeout(r, 100));
+          const t = (await browser.tabs.query({})).find((t: any) => t.url === url);
+          if (t) tab = t;
+          if (t?.status === "complete") break;
+        }
+        return await runInPage(tab.id, "const b = window.browser; console.log('probe'); await null; return [window.pageVar, document.title, b ? Object.getOwnPropertyNames(b).concat(Object.getOwnPropertyNames(Object.getPrototypeOf(b))) : null, typeof b?.storage, typeof b?.tabs, typeof b?.runtime?.id, typeof b?.runtime?.sendNativeMessage, typeof window.__safariAgentHandle]", 3000);
+      } finally {
+        await browser.tabs.remove(tab.id).catch(() => {});
+      }
+    }
     case "debug_probe":
       return debugProbe(p.tabId);
     case "caps": {
@@ -647,10 +667,10 @@ function applyTo(conv: Conversation, ev: ChatEvent) {
 
 // ---------------- approvals ----------------
 
-function requestApproval(conversationId: string, tool: string, summary: string, reason: string, host?: string, ctx?: CallContext): Promise<boolean> {
+function requestApproval(conversationId: string, tool: string, summary: string, reason: string, host?: string, ctx?: CallContext, code?: string): Promise<boolean> {
   // An action in this profile for a chat that lives in another profile: ask there.
   if (ctx && ctx.ownerProfile !== helper.profileId) {
-    return helper.request("approval.relay", { ownerProfile: ctx.ownerProfile, conversationId, tool, summary, reason }, 5 * 60 * 1000 + 10000)
+    return helper.request("approval.relay", { ownerProfile: ctx.ownerProfile, conversationId, tool, summary, reason, code }, 5 * 60 * 1000 + 10000)
       .then((r: any) => !!r?.allow).catch(() => false);
   }
   if (ports.size === 0) {
@@ -658,7 +678,7 @@ function requestApproval(conversationId: string, tool: string, summary: string, 
     return Promise.resolve(false);
   }
   const id = `a${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-  const req: ApprovalRequest = { id, conversationId, tool, summary, reason, host };
+  const req: ApprovalRequest = { id, conversationId, tool, summary, reason, host, code };
   state.approvals.push(req);
   try { helper.send({ type: "approval_pending", approval: req }); } catch { /* not connected */ }
   convStatus.set(conversationId, "Waiting for your approval…");
@@ -1086,7 +1106,7 @@ async function handlePanelMessage(msg: PanelToBackground, port: any) {
       return;
     }
     case "set_computer_access": {
-      const r = await helper.request("settings.update_agent", { computerAccess: msg.access, allowCommands: msg.allowCommands, removeFolder: msg.removeFolder });
+      const r = await helper.request("settings.update_agent", { computerAccess: msg.access, allowCommands: msg.allowCommands, allowJavaScript: msg.allowJavaScript, removeFolder: msg.removeFolder });
       setAgentAccess(r);
       broadcast(true);
       return;

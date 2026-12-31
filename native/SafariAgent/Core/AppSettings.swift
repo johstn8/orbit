@@ -123,6 +123,8 @@ struct AgentSettings: Codable, Equatable {
     var folders: [String] = []
     /// In full access: allow the agent to propose shell commands (each one needs approval).
     var allowCommands = false
+    /// Allow the agent to propose JavaScript for a page (each run needs approval).
+    var allowJavaScript = false
     /// One Orbit chat history for all Safari profiles (otherwise each profile keeps its own).
     var sharedHistory = true
 }

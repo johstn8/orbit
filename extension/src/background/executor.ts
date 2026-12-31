@@ -5,6 +5,7 @@
 import type { ApprovalMode, TabScope, ToolResult } from "../shared/protocol";
 import { clickNeedsApproval, genericActionNeedsApproval, submitNeedsApproval, validateNavigationUrl, type ElementFacts } from "./policy";
 import { tabRpc, NoPageAccess } from "./tabrpc";
+import { redactSecrets, runInPage, scriptWarnings } from "./runjs";
 
 declare const browser: any;
 
@@ -22,7 +23,7 @@ export interface ExecutorHost {
   approvalMode(): ApprovalMode;
   tabScope(): TabScope;
   isTabAllowed(conversationId: string, tabId: number): boolean;
-  requestApproval(conversationId: string, tool: string, summary: string, reason: string, host?: string, ctx?: CallContext): Promise<boolean>;
+  requestApproval(conversationId: string, tool: string, summary: string, reason: string, host?: string, ctx?: CallContext, code?: string): Promise<boolean>;
   profileId(): string;
   lastFocusedWindow(): number | null;
   panelGeometry(tabId: number): Promise<any>;
@@ -224,9 +225,9 @@ export class ToolExecutor {
     return r.info;
   }
 
-  private async approve(conversationId: string, tool: string, summary: string, decision: { reason: string } | null, host?: string) {
+  private async approve(conversationId: string, tool: string, summary: string, decision: { reason: string } | null, host?: string, code?: string) {
     if (!decision) return;
-    const ok = await this.host.requestApproval(conversationId, tool, summary, decision.reason, host, this.c);
+    const ok = await this.host.requestApproval(conversationId, tool, summary, decision.reason, host, this.c, code);
     if (!ok) throw new ToolFailure(`The user denied this action (${summary}). Do not retry it; ask the user how to proceed.`);
   }
 
@@ -481,6 +482,37 @@ export class ToolExecutor {
         if (!r.ok) throw new ToolFailure(r.error);
         const after = await this.settle(tab.id, tab.url);
         return { result: text(`${r.text} ${after}`), summary: `Uploaded “${f.name}” to ${hostOf(tab.url)}` };
+      }
+      case "run_javascript": {
+        const code = String(args.code || "");
+        if (!code.trim()) throw new ToolFailure("Give the code to run.");
+        if (code.length > 20000) throw new ToolFailure("This code is too long (max 20,000 characters).");
+        const tab = await this.resolveTab(conversationId, args.tabId);
+        this.assertScriptable(tab);
+        const host = hostOf(tab.url) || "this page";
+        const warn = scriptWarnings(code);
+        // Asked every time, in every approval mode, with the complete code.
+        await this.approve(conversationId, "run_javascript", `Run JavaScript on ${host}`,
+          { reason: `It can do anything you can do on this site.${warn.length ? ` This code ${warn.join("; ")}.` : ""}${this.c.exfilGuard ? " This chat has read files on your Mac." : ""}` }, host, code);
+        const now = await browser.tabs.get(tab.id).catch(() => null);
+        if (now?.url !== tab.url) throw new ToolFailure("The page changed while waiting for approval, so the code was not run. Check the page and ask again.");
+        const timeout = Math.max(1, Math.min(30, Number(args.timeout_seconds) || 10)) * 1000;
+        const cookies: any[] = await browser.cookies.getAll({ url: tab.url }).catch(() => []);
+        let r: Awaited<ReturnType<typeof runInPage>>;
+        try {
+          r = await Promise.race([runInPage(tab.id, code, timeout), sleep(timeout + 5000).then(() => null)]);
+        } catch (e: any) {
+          throw new ToolFailure(`The code could not be run: ${String(e?.message || e).slice(0, 300)}`);
+        }
+        const after = await this.settle(tab.id, tab.url);
+        if (!r) return { result: text(`The code was started but gave no result (the page may have navigated or be busy). Don't assume it had no effect. ${after}`, true), summary: `No result from JavaScript on ${host}` };
+        if (r.blocked) throw new ToolFailure("This site's security rules (Content Security Policy) don't allow added scripts, so the code was not run. Use the other tools, or give the user the code for Safari's Web Inspector console.");
+        const out = [r.error !== undefined ? `Error: ${r.error}` : `Result: ${r.value}`, r.logs?.length ? `Console:\n${r.logs.join("\n")}` : "Console: (nothing logged)"].join("\n");
+        const safe = redactSecrets(out, cookies.map((c) => String(c.value || ""))).slice(0, 40000);
+        return {
+          result: text(`<javascript_result url="${String(tab.url).replace(/"/g, "%22")}" untrusted="true">\n${safe}\n</javascript_result>\n${after}`, r.error !== undefined),
+          summary: r.error !== undefined ? `JavaScript error on ${host}` : `Ran JavaScript on ${host}`,
+        };
       }
       case "wait": {
         const s = Math.max(0, Math.min(10, Number(args.seconds) || 1));

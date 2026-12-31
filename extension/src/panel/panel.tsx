@@ -662,10 +662,11 @@ function Approvals({ s }: { s: PanelState }) {
         <div className="approval-title">Allow this action?</div>
         <div className="approval-summary">{a.summary}</div>
         <div className="approval-reason">{a.reason}</div>
+        {a.code && <pre className="approval-code" tabIndex={0}>{a.code}</pre>}
       </div>
       <div className="approval-buttons">
         <button className="btn secondary" onClick={() => send({ type: "approval", id: a.id, allow: false })}>Don't Allow</button>
-        <button className="btn primary" autoFocus onClick={() => send({ type: "approval", id: a.id, allow: true })}>Allow</button>
+        <button key={a.id} className="btn primary" autoFocus={!a.code} onClick={() => send({ type: "approval", id: a.id, allow: true })}>Allow</button>
       </div>
     </div>
   );
@@ -820,6 +821,10 @@ function SettingsView({ s }: { s: PanelState }) {
               {s.settings.tabScope === m.id && <span className="mi-check">{I.check}</span>}
             </button>
           ))}
+          <button className="row clickable" onClick={() => send({ type: "set_computer_access", allowJavaScript: !s.agent.allowJavaScript })}>
+            <div className="row-text"><div className="row-title">Allow JavaScript on pages</div><div className="row-sub">The code is shown to you before every run.</div></div>
+            {s.agent.allowJavaScript && <span className="mi-check">{I.check}</span>}
+          </button>
         </div>
         <p className="footnote">Actions always happen in the tab where you sent your message, even if you switch tabs meanwhile.</p>
       </section>

@@ -134,6 +134,12 @@ do {
     check(SafariAX.hasWindow(ax: [], onScreen: [CGSize(width: 1470, height: 923)]), "a real-sized on-screen window counts")
     check(!SafariAX.hasWindow(ax: [("AXDialog", false)], onScreen: [CGSize(width: 1470, height: 33)]), "no window: a dialog and a thin strip don't count")
     check(SafariController.launchWithoutWindowEvent().eventClass == 0x6173_6372 && SafariController.launchWithoutWindowEvent().eventID == 0x6E6F_6F70, "Safari is started with the launch event, not open")
+    let jsTools: [JSONObject] = [["name": "read_page"], ["name": "run_javascript"]]
+    var jsAccess = AgentSettings()
+    check(Hub.offered(jsTools, jsAccess).count == 1, "JavaScript isn't offered unless the user allowed it")
+    jsAccess.allowJavaScript = true
+    check(Hub.offered(jsTools, jsAccess).count == 2, "JavaScript is offered once allowed")
+    check(AppSettings.decode(Data(#"{"agent":{"computerAccess":"full"}}"#.utf8)).agent == { var a = AgentSettings(); a.computerAccess = "full"; return a }(), "older settings load with JavaScript off")
     let modelReply: JSONObject = ["type": "control_response", "response": ["response": ["models": [
         ["value": "default", "resolvedModel": "claude-sonnet-9", "displayName": "Default"],
         ["value": "opus", "resolvedModel": "claude-opus-9", "displayName": "Opus 9"],

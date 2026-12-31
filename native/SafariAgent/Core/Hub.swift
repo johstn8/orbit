@@ -470,7 +470,7 @@ final class Hub {
         case "approval.relay":
             // An instance acting in another profile asks the chat's own panel for approval.
             guard let owner = p["ownerProfile"] as? String else { return reply(.failure(AgentError("bad_request", "Missing owner."))) }
-            requestApproval(profileId: owner, conversationId: p["conversationId"] as? String ?? "", tool: p["tool"] as? String ?? "", summary: p["summary"] as? String ?? "", reason: p["reason"] as? String ?? "") { ok in
+            requestApproval(profileId: owner, conversationId: p["conversationId"] as? String ?? "", tool: p["tool"] as? String ?? "", summary: p["summary"] as? String ?? "", reason: p["reason"] as? String ?? "", code: p["code"] as? String) { ok in
                 reply(.success(["allow": ok]))
             }
         case "profiles.list":
@@ -478,15 +478,16 @@ final class Hub {
             reply(.success(["profileId": profile as Any, "profiles": s.orderedProfiles.map { ["id": $0.id, "name": $0.name, "symbol": $0.symbol, "color": $0.color, "connected": instances[$0.id] != nil] }]))
         case "settings.agent":
             let a = SettingsStore.shared.current.agent
-            reply(.success(["computerAccess": a.computerAccess, "folders": a.folders, "allowCommands": a.allowCommands]))
+            reply(.success(["computerAccess": a.computerAccess, "folders": a.folders, "allowCommands": a.allowCommands, "allowJavaScript": a.allowJavaScript]))
         case "settings.update_agent":
             SettingsStore.shared.update { s in
                 if let v = p["computerAccess"] as? String, ["none", "folders", "full"].contains(v) { s.agent.computerAccess = v }
                 if let v = p["allowCommands"] as? Bool { s.agent.allowCommands = v }
+                if let v = p["allowJavaScript"] as? Bool { s.agent.allowJavaScript = v }
                 if let rm = p["removeFolder"] as? String { s.agent.folders.removeAll { $0 == rm } }
             }
             let a = SettingsStore.shared.current.agent
-            reply(.success(["computerAccess": a.computerAccess, "folders": a.folders, "allowCommands": a.allowCommands]))
+            reply(.success(["computerAccess": a.computerAccess, "folders": a.folders, "allowCommands": a.allowCommands, "allowJavaScript": a.allowJavaScript]))
         case "folders.choose":
             DispatchQueue.main.async {
                 let chosen = FolderPicker.choose()
@@ -512,6 +513,7 @@ final class Hub {
                 if let v = p["computerAccess"] as? String { s.agent.computerAccess = v }
                 if let f = p["folders"] as? [String] { s.agent.folders = f }
                 if let v = p["allowCommands"] as? Bool { s.agent.allowCommands = v }
+                if let v = p["allowJavaScript"] as? Bool { s.agent.allowJavaScript = v }
             }
             reply(.success(["ok": true]))
         case "debug.permissions":
@@ -815,8 +817,8 @@ final class Hub {
         }
     }
 
-    func requestApproval(profileId: String, conversationId: String, tool: String, summary: String, reason: String, completion: @escaping (Bool) -> Void) {
-        callInstance(profileId, "approval", ["conversationId": conversationId, "tool": tool, "summary": summary, "reason": reason], timeout: 5 * 60 + 5) { r in
+    func requestApproval(profileId: String, conversationId: String, tool: String, summary: String, reason: String, code: String? = nil, completion: @escaping (Bool) -> Void) {
+        callInstance(profileId, "approval", ["conversationId": conversationId, "tool": tool, "summary": summary, "reason": reason, "code": code ?? ""], timeout: 5 * 60 + 5) { r in
             if case .success(let v) = r, let o = v as? JSONObject, o["allow"] as? Bool == true { completion(true) } else { completion(false) }
         }
     }
@@ -826,13 +828,20 @@ final class Hub {
     /// Tools offered to the model for a conversation: browser tools plus, when the
     /// user allowed it, local file (and command) tools.
     func toolsFor(conversationId: String?) -> [JSONObject] {
-        browserTools + NativeTools.catalog(SettingsStore.shared.current.agent)
+        let a = SettingsStore.shared.current.agent
+        return Self.offered(browserTools, a) + NativeTools.catalog(a)
+    }
+
+    /// JavaScript on pages is opt-in: without it the tool isn't offered (and executeTool refuses it).
+    static let javaScriptTool = "run_javascript"
+    static func offered(_ tools: [JSONObject], _ a: AgentSettings) -> [JSONObject] {
+        a.allowJavaScript ? tools : tools.filter { $0["name"] as? String != javaScriptTool }
     }
 
     /// Changes when the offered tool set changes (Claude sessions restart to pick it up).
     var toolsetKey: String {
         let a = SettingsStore.shared.current.agent
-        return "\(a.computerAccess)-\(a.allowCommands)"
+        return "\(a.computerAccess)-\(a.allowCommands)-\(a.allowJavaScript)"
     }
 
     func toolCatalog(conversationId: String?) -> [JSONObject] { queue.sync { toolsFor(conversationId: conversationId) } }
@@ -867,6 +876,9 @@ final class Hub {
         let isNative = NativeTools.handles(name)
         guard isNative || browserTools.isEmpty || browserTools.contains(where: { $0["name"] as? String == name }) else {
             return completion(.error("Unknown tool \(name)."))
+        }
+        if name == Self.javaScriptTool && !SettingsStore.shared.current.agent.allowJavaScript {
+            return completion(.error("Running JavaScript is turned off. The user can allow it in the panel's settings under Browser Access (“Allow JavaScript on pages”)."))
         }
         run.toolSeq += 1
         let toolId = "t\(run.toolSeq)"
@@ -1011,6 +1023,7 @@ enum ToolSummary {
         case "read_pdf": return a["pages_as_images"] as? Bool == true ? "Viewing PDF pages" : "Reading PDF"
         case "save_pdf": return "Saving “\(PDFTools.safeName(s("filename")))”"
         case "upload_file": return "Uploading “\(s("file").isEmpty ? (URL(string: s("url"))?.lastPathComponent ?? "file") : s("file"))”"
+        case "run_javascript": return "Running JavaScript\(inProfile)"
         case "wait": return "Waiting"
         default: return NativeTools.describe(name, a) ?? name
         }

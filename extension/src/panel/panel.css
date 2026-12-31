@@ -236,6 +236,11 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid color-mix(in s
 .approval-title { font-weight: 650; font-size: 13.5px; }
 .approval-summary { margin-top: 2px; word-break: break-word; }
 .approval-reason { color: var(--fg-2); font-size: 12px; margin-top: 3px; }
+.approval-code {
+  margin: 8px 0 0; padding: 8px 10px; max-height: 220px; overflow: auto; border-radius: 8px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font: 11.5px/1.45 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+}
 .approval-buttons { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 
 .btn { border: 0; border-radius: 999px; padding: 7px 14px; font-weight: 550; background: var(--accent); color: #fff; transition: filter .15s, background .15s; }

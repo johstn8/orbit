@@ -966,6 +966,7 @@ struct AgentPane: View {
                 if store.settings.agent.computerAccess == "full" {
                     Toggle("Allow shell commands (each one asks first)", isOn: setting({ $0.agent.allowCommands }, { $0.agent.allowCommands = $1 }))
                 }
+                Toggle("Allow JavaScript on web pages (each run asks first)", isOn: setting({ $0.agent.allowJavaScript }, { $0.agent.allowJavaScript = $1 }))
             } header: {
                 Text("Computer Access")
             } footer: {

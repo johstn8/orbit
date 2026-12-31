@@ -147,6 +147,15 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.40: JavaScript on pages (opt-in)
+
+- New tool `run_javascript`: runs code in the page's own world and returns the value, errors and what is logged to the console meanwhile. Earlier console output isn't available.
+- Off by default ("Allow JavaScript on pages" in the panel's settings, also in Orbit's settings). Enforced by the app: while off, the tool is neither offered nor executed. Every run asks, in every approval mode, and shows the complete code with notes on network use, stored data, passwords and hidden code. Nothing runs if the page changed while waiting.
+- The code never runs in the extension's isolated world, where it could reach Orbit's own APIs. Sites that forbid eval get an inline script instead; sites that forbid both are refused without running anything.
+- Before a result goes to the AI provider, the site's cookie values, typed passwords, JWTs and Bearer tokens are replaced. A script that encodes such data could get around this; that is why the code is always shown.
+- The assistant now says where shell commands and JavaScript can be turned on when it lacks them.
+- Tests: TypeScript 85/85 (6 new), Swift 160/160 (3 new). Script injection was checked in WebKit and in Safari itself on local test pages (Safari: page scripts get no Orbit APIs, only the empty `browser.runtime` every site has). The approval card with code was not tried in a real chat, and no chat was sent.
+
 ## 1.1.39: Newest Claude models by themselves, old duplicates of Orbit
 
 - Models: Orbit asks Claude Code for its current models (the `initialize` request; no prompt, about 0.9 s) instead of using a fixed list. It asks at start, after a Claude Code update, on an explicit refresh and otherwise every 6 hours. The newest model of each family is offered. The choice is stored as the family (`opus`), so it moves on to new versions; earlier choices such as `claude-opus-5-5` are mapped to their family.

@@ -94,6 +94,8 @@ export interface ApprovalRequest {
   summary: string;
   reason: string;
   host?: string;
+  /** The complete code, for run_javascript. */
+  code?: string;
 }
 
 export type ApprovalMode = "sensitive" | "always" | "never";
@@ -106,6 +108,7 @@ export interface AgentAccess {
   computerAccess: ComputerAccess;
   folders: string[];
   allowCommands: boolean;
+  allowJavaScript: boolean;
 }
 
 export interface ProfileInfo {
@@ -213,7 +216,7 @@ export type PanelToBackground =
   | { type: "refresh_providers" }
   | { type: "reconnect" }
   | { type: "close_panel" }
-  | { type: "set_computer_access"; access?: ComputerAccess; allowCommands?: boolean; removeFolder?: string }
+  | { type: "set_computer_access"; access?: ComputerAccess; allowCommands?: boolean; allowJavaScript?: boolean; removeFolder?: string }
   | { type: "choose_folders" }
   | { type: "open_app_settings"; section?: string }
   | { type: "draft"; text: string }
