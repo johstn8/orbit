@@ -574,10 +574,20 @@ enum SafariAX {
     }
 
     /// Number of Safari's normal windows (any profile).
-    static func standardWindowCount() -> Int {
-        guard let app = safariElement() else { return 0 }
+    /// Does Safari have a window on this Space? A window in full screen (a video in full
+    /// screen, for example) can report itself as a dialog, so full screen counts too, and
+    /// so does any real-sized Safari window the window server shows here.
+    static func hasWindowHere() -> Bool {
+        guard let app = safariElement() else { return false }
         let wins = (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
-        return wins.filter { (attr($0, kAXSubroleAttribute) as? String) == "AXStandardWindow" }.count
+        let ax = wins.map { (subrole: attr($0, kAXSubroleAttribute) as? String, fullScreen: attr($0, "AXFullScreen") as? Bool == true) }
+        return hasWindow(ax: ax, onScreen: onScreenFrames().map(\.size))
+    }
+
+    static func hasWindow(ax: [(subrole: String?, fullScreen: Bool)], onScreen: [CGSize]) -> Bool {
+        if ax.contains(where: { $0.subrole == "AXStandardWindow" || $0.fullScreen }) { return true }
+        // Thin strips (a full-screen window's toolbar) and small panels don't count.
+        return onScreen.contains { $0.width >= 200 && $0.height >= 200 }
     }
 
     /// Frames (top-left global coordinates) of Safari windows on the current Space(s).

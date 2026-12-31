@@ -53,7 +53,7 @@ final class SafariDockWatcher {
         let s = SettingsStore.shared.current.safari
         guard s.noWindowAction != "off", AXIsProcessTrusted(), Date() > SafariController.openingUntil,
               Date().timeIntervalSince(lastAction) > 2, !PickerController.shared.isShowing,
-              SafariAX.safariApp()?.isActive == true, SafariAX.standardWindowCount() == 0 else { return }
+              SafariAX.safariApp()?.isActive == true, !SafariAX.hasWindowHere() else { return }
         lastAction = Date()
         if s.noWindowAction == "picker" {
             PickerController.shared.show(url: nil, design: "dock", aboveDock: true) { id in

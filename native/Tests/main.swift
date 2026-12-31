@@ -130,6 +130,9 @@ do {
 section("Claude error mapping and prompts")
 do {
     check(ClaudeProvider.mapError(result: "Invalid API key · Please run /login", subtype: "error", stderr: "").code == "auth", "auth error mapped")
+    check(SafariAX.hasWindow(ax: [("AXDialog", true)], onScreen: []), "a full-screen window reported as dialog counts as a window")
+    check(SafariAX.hasWindow(ax: [], onScreen: [CGSize(width: 1470, height: 923)]), "a real-sized on-screen window counts")
+    check(!SafariAX.hasWindow(ax: [("AXDialog", false)], onScreen: [CGSize(width: 1470, height: 33)]), "no window: a dialog and a thin strip don't count")
     check(SafariController.launchWithoutWindowEvent().eventClass == 0x6173_6372 && SafariController.launchWithoutWindowEvent().eventID == 0x6E6F_6F70, "Safari is started with the launch event, not open")
     check(ClaudeProvider.statusMaxAge(["available": true]) == 900 && ClaudeProvider.statusMaxAge(["available": false]) == 60, "signed-in status is asked rarely, signed-out soon again")
     check(ClaudeProvider.mapError(result: nil, subtype: "error_max_turns", stderr: "").code == "max_turns", "max turns mapped")

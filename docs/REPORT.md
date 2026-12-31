@@ -147,6 +147,11 @@ The prompt-free real-Safari checks verify:
 - **Cause:** Orbit makes room for fixed layers (app shells, headers) when it scans the page and when the page changes its elements. While a tab is hidden, Safari runs no animation frames, so apps such as chatgpt.com finish their layout only after the tab is shown again, often without changing any attribute. Layers measured while hidden (often 0 wide) were never measured again and stayed under the sidebar.
 - **Fix:** when a tab becomes visible again (and on `pageshow`, and on window focus at most every 3 s), Orbit re-applies the page margin and rescans now, after 0.4 s and after 1.5 s. It also watches `<head>`, so a site that rebuilds it can't drop the margin style.
 
+## 1.1.38: No extra window in full screen
+
+- With a Safari window in full screen (seen with a YouTube video), Accessibility reported Safari's only window here as `AXDialog` (with AXFullScreen true), so Orbit's Dock watcher believed Safari had no window. Whenever Safari became active (⌘Tab, clicking back), it opened a new profile window, which went into full screen as a single tab. Windows in full screen, and any real-sized Safari window the window server shows on this Space, now count as windows.
+- Tests: Swift 153/153 (3 new), TypeScript 75/75. Checked against the live window list while the full-screen window was open: it now counts as a window.
+
 ## 1.1.37: No extra window when Orbit starts Safari
 
 - Opening a profile (shortcut, picker, menu) while Safari wasn't running: Orbit started Safari with the normal "open" event, so Safari first opened its own new window in the profile used last, and Orbit then opened the chosen profile's window. Orbit now starts Safari like AppleScript's `launch` (event ascr/noop), which doesn't ask for a window; windows Safari restores from the last session still come back. Checked with TextEdit: 1 window with the normal start, 0 with this one.
